@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#1f1f1f">
+<title>SSIRO Notes</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- LOCK / SETUP SCREEN -->
+<section id="lock" class="lock hidden">
+  <div class="lock-card">
+    <img src="icons/icon-192.png" alt="" class="lock-logo">
+    <h1>SSIRO Notes</h1>
+    <p class="lock-sub" id="lockSub">लॉक है — पासवर्ड डालें</p>
+
+    <form id="unlockForm" autocomplete="off">
+      <div class="pw-wrap"><input type="password" id="unlockPw" placeholder="पासवर्ड" required autocomplete="current-password"><button type="button" class="ib eye" data-eye="unlockPw" aria-label="पासवर्ड दिखाएँ"></button></div>
+      <p class="hint" id="pwHint"></p>
+      <button class="btn primary wide" type="submit">खोलें</button>
+      <button class="linkbtn" type="button" id="forgotBtn">पासवर्ड भूल गए?</button>
+      <p class="err" id="unlockErr"></p>
+    </form>
+
+    <form id="recoverForm" class="hidden" autocomplete="off">
+      <p class="note-warn">पासवर्ड लगाते समय मिला <b>रिकवरी कोड</b> डालें। फिर नया पासवर्ड रखें — या खाली छोड़ दें तो पासवर्ड हट जाएगा।</p>
+      <input type="text" id="rcIn" placeholder="रिकवरी कोड (XXXX-XXXX-…)" required autocapitalize="characters" spellcheck="false">
+      <input type="password" id="rcNewPw" placeholder="नया पासवर्ड (वैकल्पिक)" autocomplete="new-password">
+      <button class="btn primary wide" type="submit">खोलें</button>
+      <button class="linkbtn" type="button" id="rcBack">वापस</button>
+      <p class="err" id="rcErr"></p>
+    </form>
+    <p class="busy hidden" id="lockBusy">कृपया रुकें…</p>
+  </div>
+</section>
+
+<!-- APP -->
+<div id="app" class="app hidden">
+  <header class="top">
+    <button class="ib" id="menuBtn" aria-label="मेन्यू" title="मेन्यू"></button>
+    <div class="brand"><img src="icons/icon-192.png" alt=""><span>Notes</span></div>
+    <label class="search"><i class="si" data-i="search"></i><input id="q" type="search" placeholder="खोजें" autocomplete="off"><button class="ib sm hidden" id="qClear" aria-label="खोज साफ़ करें"></button></label>
+    <button class="ib" id="syncBtn" aria-label="Sync / बैकअप" title="Sync / बैकअप"></button>
+    <button class="ib" id="layoutBtn" aria-label="लेआउट बदलें" title="लेआउट बदलें"></button>
+    <button class="ib" id="lockBtn" aria-label="लॉक करें" title="लॉक करें"></button>
+  </header>
+
+  <nav class="drawer" id="drawer">
+    <div class="drawer-inner" id="drawerList"></div>
+  </nav>
+  <div class="scrim" id="scrim"></div>
+
+  <main class="main" id="main"></main>
+
+  <div class="fabs" id="fabs">
+    <button class="fab mini" id="newList" aria-label="नई चेकलिस्ट" title="नई चेकलिस्ट"></button>
+    <button class="fab" id="newNote" aria-label="नया नोट" title="नया नोट"></button>
+  </div>
+</div>
+
+<!-- EDITOR -->
+<div class="editor-wrap hidden" id="editorWrap">
+  <div class="editor" id="editor">
+    <div class="ed-top">
+      <button class="ib" id="edBack" aria-label="बंद करें"></button>
+      <span class="flex"></span>
+      <button class="ib" id="edPin" aria-label="पिन"></button>
+      <button class="ib" id="edArchive" aria-label="आर्काइव"></button>
+    </div>
+    <div class="ed-body" id="edBody">
+      <div class="ed-images" id="edImages"></div>
+      <input class="ed-title" id="edTitle" placeholder="शीर्षक" maxlength="300">
+      <textarea class="ed-text" id="edText" placeholder="नोट लिखें…"></textarea>
+      <div class="ed-list hidden" id="edList"></div>
+      <div class="ed-labels" id="edLabels"></div>
+      <p class="ed-time" id="edTime"></p>
+    </div>
+    <div class="ed-colors hidden" id="edColors"></div>
+    <div class="ed-bar">
+      <button class="ib" id="edColor" aria-label="रंग"></button>
+      <button class="ib" id="edImage" aria-label="फ़ोटो जोड़ें"></button>
+      <button class="ib" id="edCheck" aria-label="चेकलिस्ट"></button>
+      <button class="ib" id="edLabel" aria-label="लेबल"></button>
+      <button class="ib" id="edCopy" aria-label="टेक्स्ट कॉपी करें"></button>
+      <span class="flex"></span>
+      <button class="ib" id="edRestore" aria-label="वापस लाएँ"></button>
+      <button class="ib" id="edDelete" aria-label="हटाएँ"></button>
+    </div>
+    <input type="file" id="imgInput" accept="image/*" multiple hidden>
+  </div>
+</div>
+
+<!-- PASSWORD PROMPT -->
+<div class="dlg-wrap hidden" id="dlgWrap">
+  <form class="dlg" id="dlg" autocomplete="off">
+    <h3 id="dlgTitle"></h3>
+    <p id="dlgMsg"></p>
+    <div id="dlgExtra"></div>
+    <input type="password" id="dlgInput">
+    <div class="dlg-act"><span id="dlgActs" class="flex"></span><button type="button" class="btn" id="dlgCancel">रद्द करें</button><button type="submit" class="btn primary" id="dlgOk">ठीक है</button></div>
+  </form>
+</div>
+
+<div class="toast hidden" id="toast"><span id="toastMsg"></span><button id="toastAct" class="hidden"></button></div>
+<input type="file" id="backupInput" accept=".json,application/json" hidden>
+
+<script src="app.js"></script>
+</body>
+</html>
