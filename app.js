@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.5.0';
+const APP_VER = '2.5.1';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);

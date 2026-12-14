@@ -322,3 +322,7 @@ html[data-theme=dark] .fpill{background:rgba(255,255,255,.1)}
 .sec-b svg{width:17px;height:17px}
 .toast button{white-space:nowrap;flex:none}.toast span{min-width:0}
 .ed-top .ib:disabled{opacity:.3;pointer-events:none}
+.card.linkcard .lk-img.fit{aspect-ratio:auto;height:120px;display:grid;place-items:center;padding:12px}
+.card.linkcard .lk-img.fit img{width:auto;height:auto;max-width:100%;max-height:96px;object-fit:contain}
+.lkb-img.fit{max-height:140px;object-fit:contain;background:var(--bg2);padding:12px}
+.lk-site img{object-fit:contain}

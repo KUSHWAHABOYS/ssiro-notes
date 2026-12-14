@@ -660,6 +660,14 @@ document.addEventListener('error', e => {
   if (el.parentElement?.classList.contains('lk-img')) el.parentElement.remove();
   else if (el.closest('.lk-site, .ed-link')) el.remove();
 }, true);
+/* logos and odd-shaped pictures are shown whole instead of being cut off */
+function fitPreview(el) {
+  if (!el.naturalWidth) return;
+  const r = el.naturalWidth / el.naturalHeight;
+  const odd = r < 1.5 || r > 2.4 || el.naturalWidth < 480;
+  (el.closest('.lk-img') || el).classList.toggle('fit', odd);
+}
+document.addEventListener('load', e => { const el = e.target; if (el.tagName === 'IMG' && el.matches('.lk-img img, .lkb-img')) fitPreview(el); }, true);
 addEventListener('online', previewSweep);
 
 /* copied secrets are wiped from the clipboard after 45 s (only if still the same value) */
