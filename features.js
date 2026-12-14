@@ -74,7 +74,7 @@ const lockerSet = () => !!S.settings.locker?.pw;
 const lockerOpen = () => L.key && Date.now() - L.at < LOCKER_IDLE;
 function closeLocker() { L.key = L.raw = null; L.at = 0; }
 async function setupLocker() {
-  const p = await askNewPassword({ title: 'लॉकर PIN बनाएँ', msg: 'लॉकर की चीज़ें इसी PIN से खुलेंगी। कम से कम 4 अंक।', min: 4 });
+  const p = await askNewPassword({ title: 'लॉकर PIN बनाएँ', msg: 'लॉकर की चीज़ें इसी PIN से खुलेंगी। कम से कम 6 अंक/अक्षर।', min: 6 });
   if (!p) return false;
   const raw = rand(32), rc = newRC();
   S.settings.locker = { pw: await wrapWith(p, raw, ITER), rc: await wrapWith(normRC(rc), raw, RC_ITER), hAt: Date.now() };
@@ -90,17 +90,18 @@ async function openLocker(why = 'लॉकर खोलें') {
   for (;;) {
     const s = await dialog({ title: why, msg: 'लॉकर PIN डालें (या रिकवरी कोड)', input: 'password' });
     if (s == null) return false;
+    const wait = guardWait('locker'); if (wait) { toast(`बहुत बार गलत — ${wait} सेकंड रुकें`); continue; }
     const lk = S.settings.locker;
     let raw = null;
     try { raw = await unwrapWith(s, lk.pw); } catch {}
     if (!raw && normRC(s).length === 20) { try { raw = await unwrapWith(normRC(s), lk.rc); } catch {} }
-    if (raw) { L.raw = raw; L.key = await importDek(raw); L.at = Date.now(); return true; }
-    toast('PIN गलत है');
+    if (raw) { guardOk('locker'); L.raw = raw; L.key = await importDek(raw); L.at = Date.now(); return true; }
+    guardFail('locker'); toast('PIN गलत है');
   }
 }
 async function changeLockerPin() {
   if (!(await openLocker('मौजूदा लॉकर PIN'))) return;
-  const p = await askNewPassword({ title: 'नया लॉकर PIN', msg: 'कम से कम 4 अंक।', min: 4 });
+  const p = await askNewPassword({ title: 'नया लॉकर PIN', msg: 'कम से कम 6 अंक/अक्षर।', min: 6 });
   if (!p) return;
   S.settings.locker = { ...S.settings.locker, pw: await wrapWith(p, L.raw, ITER), hAt: Date.now() };
   await saveSettings(); S.settings.drive.dirty = true; driveSoon();
@@ -661,6 +662,11 @@ document.addEventListener('error', e => {
 }, true);
 addEventListener('online', previewSweep);
 
+/* copied secrets are wiped from the clipboard after 45 s (only if still the same value) */
+async function copySecret(v) {
+  await navigator.clipboard.writeText(v);
+  setTimeout(async () => { try { if ((await navigator.clipboard.readText()) === v) await navigator.clipboard.writeText(''); } catch {} }, 45000);
+}
 /* ---------- hidden secrets: bank / card / Aadhaar / PAN numbers, passwords, PINs, API keys & tokens ----------
    Shown as •••••••• everywhere. 👁 shows a value for a few seconds, 📋 copies it without showing it. */
 const SECRET_RULES = [
@@ -756,7 +762,7 @@ $('#edView').addEventListener('click', async e => {
     el.textContent = SV.vals[k]; el.parentElement.classList.add('shown');
     clearTimeout(SV.timers[k]); SV.timers[k] = setTimeout(() => remask(k), 10000);
   } else if (cp) {
-    try { await navigator.clipboard.writeText(SV.vals[+cp.dataset.cp]); toast('कॉपी हो गया'); } catch { toast('कॉपी नहीं हो सका'); }
+    try { await copySecret(SV.vals[+cp.dataset.cp]); toast('कॉपी हो गया'); } catch { toast('कॉपी नहीं हो सका'); }
   }
 });
 /* hide everything again whenever the app goes to the background */

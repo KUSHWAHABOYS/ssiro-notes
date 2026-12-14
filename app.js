@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.4.0';
+const APP_VER = '2.4.1';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -477,10 +477,12 @@ async function afterUnlock() {
 }
 function shake(f) { f.classList.remove('shake'); void f.offsetWidth; f.classList.add('shake'); }
 $('#unlockForm').onsubmit = async e => {
-  e.preventDefault(); busy(true);
+  e.preventDefault();
+  const wait = guardWait('app'); if (wait) { $('#unlockErr').textContent = `बहुत बार गलत — ${wait} सेकंड रुकें`; return; }
+  busy(true);
   const raw = await trySecret($('#unlockPw').value, S.vault);
-  if (raw) { await setKey(raw); $('#unlockPw').value = ''; await afterUnlock(); }
-  else { $('#unlockErr').textContent = 'पासवर्ड गलत है'; shake($('#unlockForm')); }
+  if (raw) { guardOk('app'); await setKey(raw); $('#unlockPw').value = ''; await afterUnlock(); }
+  else { guardFail('app'); $('#unlockErr').textContent = 'पासवर्ड गलत है'; shake($('#unlockForm')); }
   busy(false);
 };
 $('#forgotBtn').onclick = () => showLock('recover');
@@ -517,6 +519,12 @@ async function verifyCurrent(why) {
   if (await trySecret(s, S.vault)) return true;
   toast('पासवर्ड गलत है'); return false;
 }
+/* wrong-password slowdown: after 5 misses, wait 30 s, doubling each time (max 1 h) */
+const GK = k => 'ssn-guard-' + k;
+function guardGet(k) { try { return JSON.parse(localStorage.getItem(GK(k))) || { n: 0, until: 0 }; } catch { return { n: 0, until: 0 }; } }
+function guardWait(k) { const g = guardGet(k); return g.until > Date.now() ? Math.ceil((g.until - Date.now()) / 1000) : 0; }
+function guardFail(k) { const g = guardGet(k); g.n++; if (g.n >= 5) g.until = Date.now() + Math.min(3600e3, 30e3 * 2 ** (g.n - 5)); try { localStorage.setItem(GK(k), JSON.stringify(g)); } catch {} }
+function guardOk(k) { try { localStorage.removeItem(GK(k)); } catch {} }
 async function askNewPassword({ title = 'नया पासवर्ड', msg = 'कम से कम 4 अक्षर या अंक।', min = 4 } = {}) {
   const p1 = await dialog({ title, msg, input: 'password' }); if (p1 == null) return null;
   if (p1.length < min) { toast(`कम से कम ${min} अक्षर`); return null; }
