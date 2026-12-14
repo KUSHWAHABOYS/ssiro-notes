@@ -1,7 +1,7 @@
 {
   "name": "SSIRO Notes",
   "short_name": "SSIRO Notes",
-  "description": "निजी, एन्क्रिप्टेड, ऑफ़लाइन नोट्स",
+  "description": "निजी नोट्स — अपने-आप फ़ोल्डर में व्यवस्थित, एन्क्रिप्टेड, Google Drive सिंक",
   "id": "./",
   "start_url": "./",
   "scope": "./",
@@ -10,11 +10,39 @@
   "background_color": "#202124",
   "theme_color": "#202124",
   "lang": "hi",
-  "categories": ["productivity"],
-  "icons": [
-    {"src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
-    {"src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
-    {"src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+  "categories": [
+    "productivity"
   ],
-  "shortcuts": [{"name": "नया नोट", "url": "./?new=1", "icons": [{"src": "icons/icon-192.png", "sizes": "192x192"}]}]
+  "icons": [
+    {
+      "src": "icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icons/maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "नया नोट",
+      "url": "./?new=1",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
+    }
+  ]
 }

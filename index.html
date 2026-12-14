@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; script-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f1f1f">
 <title>SSIRO Notes</title>
@@ -79,6 +79,7 @@
       <input class="ed-title" id="edTitle" placeholder="शीर्षक" maxlength="300">
       <textarea class="ed-text" id="edText" placeholder="नोट लिखें…"></textarea>
       <div class="ed-list hidden" id="edList"></div>
+      <div class="ed-meta"><label class="cat-pill" title="फ़ोल्डर"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg><select id="edCat" aria-label="फ़ोल्डर"></select></label></div>
       <div class="ed-labels" id="edLabels"></div>
       <p class="ed-time" id="edTime"></p>
     </div>
@@ -109,8 +110,9 @@
 </div>
 
 <div class="toast hidden" id="toast"><span id="toastMsg"></span><button id="toastAct" class="hidden"></button></div>
-<input type="file" id="backupInput" accept=".json,application/json" hidden>
 
+<script src="config.js"></script>
+<script src="organizer.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

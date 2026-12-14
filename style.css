@@ -200,3 +200,26 @@ html[data-theme=dark] [data-c=red]{--card:#77172e}html[data-theme=dark] [data-c=
 .dlg-act #dlgActs .btn{padding:10px 12px}
 @media (max-width:420px){.dlg-act{flex-wrap:wrap}.dlg-act #dlgActs{flex-basis:100%}}
 .dlg #dlgMsg:empty{display:none}
+
+/* ---------- v2: smart folders, contacts, secret notes ---------- */
+.card.secret .c-secret{display:flex;align-items:center;gap:8px;color:var(--fg2);font-size:14px}
+.card.secret .c-secret svg{width:18px;height:18px;color:var(--accent)}
+.contacts{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:8px}
+.contact{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg);cursor:pointer}
+.contact:hover{box-shadow:var(--shadow)}
+.contact .av{width:42px;height:42px;border-radius:50%;flex:none;display:grid;place-items:center;font-weight:700;font-size:18px;color:#fff;background:linear-gradient(135deg,var(--accent2),var(--accent))}
+.ct-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.ct-main b{font-size:15.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-main span{font-size:13.5px;color:var(--fg2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ct-act{display:flex;flex:none}
+.ct-act .ib{width:40px;height:40px;text-decoration:none}
+@media (max-width:420px){.ct-act .ib{width:36px;height:36px}.contact{gap:8px;padding:8px}}
+.ed-meta{margin-top:6px}
+.cat-pill{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:14px;padding:2px 6px 2px 10px;color:var(--fg2);max-width:100%}
+.cat-pill svg{width:16px;height:16px}
+.cat-pill select{border:0;background:none;color:var(--fg);font:inherit;font-size:13px;padding:4px 2px;outline:none;max-width:220px;cursor:pointer}
+.cat-pill select option{color:#202124;background:#fff}
+.acct{color:var(--fg)!important;font-weight:600;word-break:break-all}
+.acct small{font-weight:400;color:var(--fg2)}
+.foot{text-align:center;margin-top:18px}
+.foot a{color:var(--accent)}
