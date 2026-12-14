@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; script-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; media-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.microlink.io https://noembed.com https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline' https://accounts.google.com; script-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; media-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f1f1f">
 <title>SSIRO Notes</title>
@@ -61,6 +61,7 @@
   <main class="main" id="main"></main>
 
   <div class="fabs" id="fabs">
+    <button class="fab mini" id="newLink" aria-label="लिंक सेव करें" title="लिंक सेव करें"></button>
     <button class="fab mini" id="newId" aria-label="पहचान पत्र" title="पहचान पत्र"></button>
     <button class="fab mini" id="newList" aria-label="नई चेकलिस्ट" title="नई चेकलिस्ट"></button>
     <button class="fab" id="newNote" aria-label="नया नोट" title="नया नोट"></button>
@@ -79,6 +80,7 @@
     <div class="ed-body" id="edBody">
       <div class="ed-images" id="edImages"></div>
       <input class="ed-title" id="edTitle" placeholder="शीर्षक" maxlength="300">
+      <div class="ed-link hidden" id="edLink"></div>
       <div class="ed-id hidden" id="edId"></div>
       <textarea class="ed-text" id="edText" placeholder="नोट लिखें…"></textarea>
       <div class="ed-list hidden" id="edList"></div>

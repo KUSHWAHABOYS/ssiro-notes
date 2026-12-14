@@ -83,6 +83,7 @@
   /** Analyse one note → { cat, phones, emails, urls, secret } */
   function analyze(n) {
     if (n.type === 'id') return { cat: 'id', phones: [], emails: [], urls: [], secret: true };
+    if (n.type === 'link') return { cat: 'link', phones: [], emails: [], urls: [n.link?.url].filter(Boolean), secret: false };
     const t = textOf(n);
     const lower = t.toLowerCase();
     const urls = t.match(RX.url) || [];

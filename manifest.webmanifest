@@ -43,6 +43,25 @@
           "sizes": "192x192"
         }
       ]
+    },
+    {
+      "name": "लिंक सेव करें",
+      "url": "./?share=1",
+      "icons": [
+        {
+          "src": "icons/icon-192.png",
+          "sizes": "192x192"
+        }
+      ]
     }
-  ]
+  ],
+  "share_target": {
+    "action": "./",
+    "method": "GET",
+    "params": {
+      "title": "title",
+      "text": "text",
+      "url": "url"
+    }
+  }
 }

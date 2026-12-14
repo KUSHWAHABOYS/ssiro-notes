@@ -511,16 +511,167 @@ async function driveFetchFile(id) {
   return bytes;
 }
 
+/* ---------- links: preview + summary + "why I saved it" ----------
+   Only the link address is sent (to microlink.io, YouTube via noembed.com as fallback) to read the page's
+   title, picture and short description. Notes themselves never leave the device. */
+const URL_RX = /\bhttps?:\/\/[^\s<>"']+/i;
+const normUrl = u => { u = String(u || '').trim(); if (!u) return ''; if (!/^https?:\/\//i.test(u)) u = 'https://' + u.replace(/^\/+/, ''); try { return new URL(u).href; } catch { return ''; } };
+const hostOf = u => { try { return new URL(u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+const firstUrl = n => n.type === 'link' ? n.link?.url : ((n.body || '').match(URL_RX) || [])[0];
+async function timedFetch(url, ms = 9000) {
+  const c = new AbortController(); const t = setTimeout(() => c.abort(), ms);
+  try { const r = await fetch(url, { signal: c.signal, referrerPolicy: 'no-referrer', credentials: 'omit' }); return r.ok ? r.json() : null; } catch { return null; } finally { clearTimeout(t); }
+}
+async function fetchPreview(url) {
+  const out = { url, site: hostOf(url), fetchedAt: Date.now() };
+  const j = await timedFetch('https://api.microlink.io/?url=' + encodeURIComponent(url));
+  if (j && j.status === 'success' && j.data) {
+    const d = j.data;
+    Object.assign(out, { title: d.title || '', desc: d.description || '', image: d.image?.url || '', logo: d.logo?.url || '', site: d.publisher || out.site, author: d.author || '' });
+    return out;
+  }
+  const o = await timedFetch('https://noembed.com/embed?url=' + encodeURIComponent(url));
+  if (o && !o.error) Object.assign(out, { title: o.title || '', desc: o.author_name ? (t('द्वारा') + ' ' + o.author_name) : '', image: o.thumbnail_url || '', site: o.provider_name || out.site });
+  else out.failed = true;
+  return out;
+}
+const previewBusy = new Set();
+/* fill in a missing / failed preview for a note in the background */
+async function ensurePreview(n, force) {
+  const url = firstUrl(n);
+  if (!url || n.locked || !navigator.onLine || previewBusy.has(n.id)) return;
+  const p = n.type === 'link' ? n.link : n.linkPrev;
+  if (!force && p && p.url === url && p.fetchedAt && !p.failed) return;
+  if (!force && p && p.failed && Date.now() - (p.fetchedAt || 0) < 6 * 3600e3) return;
+  previewBusy.add(n.id);
+  try {
+    const prev = await fetchPreview(url);
+    const cur = S.notes.get(n.id); if (!cur) return;
+    if (cur.type === 'link') cur.link = { ...cur.link, ...prev }; else cur.linkPrev = prev;
+    if (!cur.title && cur.type === 'link' && prev.title) { /* keep title empty: card shows page title */ }
+    await saveNote(cur, false);
+    if (E && E.n.id === cur.id) { if (cur.type === 'link') E.n.link = cur.link; else E.n.linkPrev = cur.linkPrev; renderLinkBox(); }
+    else render();
+  } finally { previewBusy.delete(n.id); }
+}
+function linkCardHTML(n) {
+  const p = (n.type === 'link' ? n.link : n.linkPrev) || {};
+  const url = p.url || firstUrl(n) || '';
+  const why = n.type === 'link' ? (n.body || '') : '';
+  return `<article class="card linkcard" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0">
+    ${n.pinned ? `<span class="pin">${ico('pin')}</span>` : ''}
+    ${p.image ? `<div class="lk-img"><img src="${esc(p.image)}" alt="" loading="lazy" referrerpolicy="no-referrer"></div>` : ''}
+    <div class="c-in">
+      <div class="lk-site">${p.logo ? `<img src="${esc(p.logo)}" alt="" referrerpolicy="no-referrer">` : ico('link')}<span class="nt">${esc(p.site || hostOf(url))}</span></div>
+      <h4 class="nt">${esc(n.title || p.title || url)}</h4>
+      ${p.desc ? `<div class="lk-desc nt">${esc(p.desc)}</div>` : ''}
+      ${n.type !== 'link' && n.body ? `<div class="c-body nt" style="-webkit-line-clamp:3">${esc(n.body)}</div>` : ''}
+      ${why ? `<div class="lk-why"><b>क्यों:</b> <span class="nt">${esc(why)}</span></div>` : ''}
+      ${n.labels?.length ? `<div class="chips nt">${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}
+    </div>
+  </article>`;
+}
+function renderLinkBox() {
+  const box = $('#edLink');
+  const isLink = E.n.type === 'link';
+  const url = firstUrl(E.n);
+  if (!url || E.n.locked) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  const p = (isLink ? E.n.link : E.n.linkPrev) || {};
+  box.classList.remove('hidden');
+  box.innerHTML = `
+    ${p.image ? `<img class="lkb-img" src="${esc(p.image)}" alt="" referrerpolicy="no-referrer">` : ''}
+    <div class="lkb-in">
+      <div class="lk-site">${p.logo ? `<img src="${esc(p.logo)}" alt="" referrerpolicy="no-referrer">` : ico('link')}<span class="nt">${esc(p.site || hostOf(url))}</span></div>
+      <b class="nt">${esc(p.title || (p.failed ? url : (navigator.onLine ? 'प्रीव्यू आ रहा है…' : url)))}</b>
+      ${p.desc ? `<p class="nt">${esc(p.desc)}</p>` : ''}
+      <a class="lkb-url nt" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>
+      <div class="lkb-act">
+        <a class="btn primary" href="${esc(url)}" target="_blank" rel="noopener noreferrer">खोलें</a>
+        <button class="ib" data-lk="copy" title="लिंक कॉपी करें" aria-label="लिंक कॉपी करें">${ico('copy')}</button>
+        <button class="ib" data-lk="share" title="शेयर करें" aria-label="शेयर करें">${ico('share')}</button>
+        <button class="ib" data-lk="refresh" title="प्रीव्यू दोबारा लाएँ" aria-label="प्रीव्यू दोबारा लाएँ">${ico('sync')}</button>
+        ${isLink ? `<button class="ib" data-lk="edit" title="लिंक बदलें" aria-label="लिंक बदलें">${ico('link')}</button>` : ''}
+      </div>
+    </div>`;
+  if (!p.fetchedAt || p.url !== url) { const n = S.notes.get(E.n.id); if (n) ensurePreview(n); }
+}
+$('#edLink').addEventListener('click', async e => {
+  const b = e.target.closest('[data-lk]'); if (!b || !E) return;
+  const url = firstUrl(E.n);
+  if (b.dataset.lk === 'copy') { try { await navigator.clipboard.writeText(url); toast('कॉपी हो गया'); } catch {} }
+  else if (b.dataset.lk === 'share') { if (navigator.share) { try { await navigator.share({ url, title: E.n.link?.title || '' }); } catch {} } }
+  else if (b.dataset.lk === 'refresh') { saveSoon.flush?.(); const n = S.notes.get(E.n.id); if (n) { toast('प्रीव्यू आ रहा है…'); ensurePreview(n, true); } }
+  else if (b.dataset.lk === 'edit') {
+    const v = await dialog({ title: 'लिंक', input: 'url', okText: 'ठीक है' });
+    const u = normUrl(v); if (!u) return;
+    E.n.link = { url: u }; touch(); saveSoon.flush?.(); renderLinkBox();
+  }
+});
+async function newLink(prefill = '', why = '') {
+  let url = prefill;
+  if (!url) {
+    try { const c = await navigator.clipboard.readText(); if (URL_RX.test(c)) url = c.match(URL_RX)[0]; } catch {}
+    const p = dialog({ title: 'लिंक सेव करें', msg: 'लिंक चिपकाएँ (paste करें)', input: 'url', okText: 'सेव करें' });
+    if (url) setTimeout(() => { $('#dlgInput').value = url; }, 60);
+    url = await p;
+  }
+  if (url == null || !String(url).trim()) return;
+  url = normUrl(url);
+  if (!url) { toast('सही लिंक डालें'); return; }
+  const n = blankNote('link');
+  n.link = { url }; n.body = why || '';
+  await saveNote(n);
+  render();
+  openEditor(S.notes.get(n.id));
+  setTimeout(() => $('#edText').focus(), 80);
+  ensurePreview(S.notes.get(n.id));
+}
+/* links shared into the app from other apps (installed app → Share → SSIRO Notes) */
+async function handleShareTarget() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('share') && !q.has('url') && !q.has('text')) return;
+  history.replaceState(null, '', location.pathname);
+  const text = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean).join('\n');
+  const url = (q.get('url') || (text.match(URL_RX) || [])[0] || '').trim();
+  if (url) {
+    const rest = text.replace(url, '').trim();
+    await newLink(url, rest && rest !== q.get('title') ? rest : '');
+  } else if (text) {
+    const n = blankNote('text'); n.body = text; await saveNote(n); render(); openEditor(S.notes.get(n.id));
+  } else newLink();
+}
+/* fetch previews for notes that have links but no preview yet (a few at a time) */
+function previewSweep() {
+  if (!S.key || !navigator.onLine) return;
+  let k = 0;
+  for (const n of S.notes.values()) {
+    if (n.deleted || n.trashedAt || n.locked || !firstUrl(n)) continue;
+    const p = n.type === 'link' ? n.link : n.linkPrev;
+    if (!p || !p.fetchedAt || p.url !== firstUrl(n)) { ensurePreview(n); if (++k >= 3) break; }
+  }
+}
+setInterval(previewSweep, 30000);
+// broken preview pictures just disappear (inline onerror is blocked by the page's security policy)
+document.addEventListener('error', e => {
+  const el = e.target;
+  if (el.tagName !== 'IMG') return;
+  if (el.parentElement?.classList.contains('lk-img')) el.parentElement.remove();
+  else if (el.closest('.lk-site, .ed-link')) el.remove();
+}, true);
+addEventListener('online', previewSweep);
+
 /* ---------- wire up editor buttons ---------- */
 seti($('#edAttach'), 'attach', 'फ़ाइल जोड़ें (PDF, Word, फ़ोटो…)');
 seti($('#edMic'), 'mic', 'आवाज़ रिकॉर्ड करें');
 seti($('#edMore'), 'more', 'और');
 seti($('#recStop'), 'stop', 'रिकॉर्डिंग रोकें');
 seti($('#newId'), 'badge', 'पहचान पत्र जोड़ें');
+seti($('#newLink'), 'link', 'लिंक सेव करें');
 $('#edAttach').onclick = () => $('#fileInput').click();
 $('#edMic').onclick = toggleRecord;
 $('#edMore').onclick = openMore;
 $('#edLock').onclick = toggleNoteLock;
 $('#newId').onclick = newIdCard;
+$('#newLink').onclick = () => newLink();
 
-boot().catch(e => { document.body.innerHTML = '<p style="padding:20px">ऐप शुरू नहीं हो सका: ' + esc(e.message) + '</p>'; });
+boot().then(() => { handleShareTarget(); setTimeout(previewSweep, 4000); }).catch(e => { document.body.innerHTML = '<p style="padding:20px">ऐप शुरू नहीं हो सका: ' + esc(e.message) + '</p>'; });

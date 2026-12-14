@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.2.0';
+const APP_VER = '2.3.0';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -550,7 +550,7 @@ async function disablePassword() {
 
 /* ---------- views ---------- */
 const live = () => [...S.notes.values()].filter(n => !n.deleted);
-function matchesQ(n, q) { return [n.title, n.body, ...(n.items || []).map(i => i.t), ...(n.labels || []), ...(n.files || []).map(f => f.name), ...(n.locked ? [] : Object.values(n.idc?.f || {}))].join('\n').toLowerCase().includes(q); }
+function matchesQ(n, q) { return [n.title, n.body, ...(n.items || []).map(i => i.t), ...(n.labels || []), ...(n.files || []).map(f => f.name), ...(n.locked ? [] : Object.values(n.idc?.f || {})), ...(n.locked ? [] : [n.link?.url, n.link?.title, n.link?.desc, n.linkPrev?.title, n.linkPrev?.desc])].join('\n').toLowerCase().includes(q); }
 function visible() {
   const q = S.q.toLowerCase().trim();
   let list = live();
@@ -604,6 +604,7 @@ function go(where) {
 
 function cardHTML(n) {
   if (n.type === 'id') return idCardHTML(n);
+  if (!n.locked && (n.type === 'link' || (n.linkPrev && !n.linkPrev.failed && n.linkPrev.url === firstUrl(n)))) return linkCardHTML(n);
   if (n.locked) return `<article class="card secret" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0"><div class="c-in">${n.title ? `<h4 class="nt">${esc(n.title)}</h4>` : ''}<div class="c-secret">${ico('lock')}<span>लॉकर में</span></div></div></article>`;
   const secret = isSecret(n);
   if (secret && S.view !== 'trash') {
@@ -744,7 +745,7 @@ function openEditor(note, isNew) {
   $('#editor').dataset.c = n.color || '';
   $('#edTitle').value = n.title || '';
   $('#edText').value = n.body || '';
-  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); $('#moreMenu').classList.add('hidden');
+  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); renderLinkBox(); $('#moreMenu').classList.add('hidden');
   $('#edColors').classList.add('hidden');
   $('#edTime').textContent = n.updated ? 'बदला गया: ' + fmt(n.updated) : '';
   $('#editorWrap').classList.remove('hidden');
@@ -787,10 +788,12 @@ const touch = () => { if (!E) return; E.dirty = true; saveSoon(); };
 function autoGrow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 
 $('#edTitle').oninput = e => { E.n.title = e.target.value; touch(); };
-$('#edText').oninput = e => { E.n.body = e.target.value; autoGrow(e.target); touch(); };
+$('#edText').oninput = e => { E.n.body = e.target.value; autoGrow(e.target); touch(); if (E.n.type !== 'link') linkBoxSoon(); };
+const linkBoxSoon = debounce(() => { if (E) renderLinkBox(); }, 1200);
 
 function renderEdMode() {
   const list = E.n.type === 'list', id = E.n.type === 'id';
+  $('#edText').placeholder = E.n.type === 'link' ? 'यह लिंक क्यों सेव किया? (अपना नोट)' : 'नोट लिखें…';
   $('#edText').classList.toggle('hidden', list || id); $('#edList').classList.toggle('hidden', !list);
   $('#editor').classList.toggle('is-id', id);
   if (list) renderList();
