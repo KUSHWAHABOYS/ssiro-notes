@@ -4,6 +4,7 @@
    pull out phone numbers / emails into a contact book, and flag confidential notes. */
 (function (root) {
   const CATS = [
+    { id: 'id', name: 'पहचान पत्र', icon: 'badge' },
     { id: 'secret', name: 'पासवर्ड व गोपनीय', icon: 'key' },
     { id: 'contact', name: 'संपर्क', icon: 'person' },
     { id: 'money', name: 'बिल व पैसा', icon: 'money' },
@@ -81,6 +82,7 @@
 
   /** Analyse one note → { cat, phones, emails, urls, secret } */
   function analyze(n) {
+    if (n.type === 'id') return { cat: 'id', phones: [], emails: [], urls: [], secret: true };
     const t = textOf(n);
     const lower = t.toLowerCase();
     const urls = t.match(RX.url) || [];
@@ -155,7 +157,7 @@
   function contacts(notes) {
     const map = new Map();
     for (const n of notes) {
-      if (n.deleted || n.trashedAt) continue;
+      if (n.deleted || n.trashedAt || n.locked || n.type === 'id') continue;
       const a = analyze(n);
       if (a.secret) continue;
       const t = textOf(n);

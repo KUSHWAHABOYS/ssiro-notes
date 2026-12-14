@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.0.0';
+const APP_VER = '2.1.0';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -70,7 +70,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 /* ---------- IndexedDB ---------- */
 const DB = {
   db: null,
-  open() { return new Promise((res, rej) => { const r = indexedDB.open('ssiro-notes', 1); r.onupgradeneeded = () => { const d = r.result; d.createObjectStore('notes', { keyPath: 'id' }); d.createObjectStore('meta', { keyPath: 'k' }); }; r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
+  open() { return new Promise((res, rej) => { const r = indexedDB.open('ssiro-notes', 2); r.onupgradeneeded = () => { const d = r.result; for (const [n, k] of [['notes', 'id'], ['meta', 'k'], ['files', 'id']]) if (!d.objectStoreNames.contains(n)) d.createObjectStore(n, { keyPath: k }); }; r.onsuccess = () => { DB.db = r.result; res(); }; r.onerror = () => rej(r.error); }); },
   tx(store, mode, fn) { return new Promise((res, rej) => { const t = DB.db.transaction(store, mode); const s = t.objectStore(store); let out; const r = fn(s); if (r && 'onsuccess' in r) r.onsuccess = () => { out = r.result; }; t.oncomplete = () => res(out); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error || new Error('abort')); }); },
   get: (st, k) => DB.tx(st, 'readonly', s => s.get(k)),
   all: st => DB.tx(st, 'readonly', s => s.getAll()),
@@ -133,7 +133,7 @@ function analyzeNote(n) {
   orgCache.set(n.id, { u: n.updated, a });
   return a;
 }
-const catOf = n => (n.cat && ORG.CAT[n.cat] ? n.cat : analyzeNote(n).cat);
+const catOf = n => (n.type === 'id' ? 'id' : n.locked ? 'locker' : n.cat && ORG.CAT[n.cat] ? n.cat : analyzeNote(n).cat);
 const isSecret = n => catOf(n) === 'secret';
 
 /* ---------- vault (local storage key, optional app lock) ---------- */
@@ -169,10 +169,11 @@ async function loadAll() {
   S.notes.clear();
   for (const row of await DB.all('notes')) { try { const n = await unseal(S.key, row); S.notes.set(n.id, n); } catch (e) { console.warn('bad note', row.id); } }
   const st = await DB.get('meta', 'settings');
-  if (st) { try { const s = await unseal(S.key, st); S.settings = { lockMin: s.lockMin ?? 5, drive: s.drive || {} }; } catch {} }
+  if (st) { try { const s = await unseal(S.key, st); S.settings = { lockMin: s.lockMin ?? 5, drive: s.drive || {}, locker: s.locker || null }; } catch {} }
   const lim = Date.now() - TRASH_DAYS * 864e5, purge = [];
   for (const n of S.notes.values()) if (n.trashedAt && n.trashedAt < lim && !n.deleted) purge.push(n);
   for (const n of purge) await saveNote({ id: n.id, deleted: true });
+  gcFiles().catch(() => {});
 }
 
 /* ---------- Google Drive sync ----------
@@ -259,7 +260,7 @@ function readHeader(buf) {
   return { header: JSON.parse(td.decode(buf.subarray(8, 8 + len))), rest: buf.subarray(8 + len) };
 }
 async function packMain(notes, dk) {
-  const { z, bytes } = await gzip(te.encode(JSON.stringify({ notes })));
+  const { z, bytes } = await gzip(te.encode(JSON.stringify({ notes, locker: S.settings.locker || null })));
   const body = await encBytes(dk, bytes);
   const h = te.encode(JSON.stringify({ v: 1, z, at: Date.now(), ...ds().header }));
   const out = new Uint8Array(8 + h.length + body.length);
@@ -269,7 +270,8 @@ async function packMain(notes, dk) {
 async function unpackMain(buf, dk) {
   const { header, rest } = readHeader(buf);
   const json = td.decode(await gunzip(await decBytes(dk, rest), header.z));
-  return { header, notes: JSON.parse(json).notes || [] };
+  const o = JSON.parse(json);
+  return { header, notes: o.notes || [], locker: o.locker || null };
 }
 async function unwrapDK(secret, h) {
   try { return await unwrapWith(secret, h.pw); } catch {}
@@ -299,11 +301,13 @@ async function driveSync({ interactive = false, quiet = true } = {}) {
     const st = ds();
     const dk = await importDek(unb64(st.dk));
     for (let attempt = 0; attempt < 3; attempt++) {
-      const files = await dList(`name = '${DFILE}' or name contains 'img-'`);
+      const files = await dList(`name = '${DFILE}' or name contains 'img-' or name contains 'file-'`);
       const main = files.find(f => f.name === DFILE);
       const imgs = new Map(files.filter(f => f.name.startsWith('img-')).map(f => [f.name.slice(4), f.id]));
+      const dfiles = new Map(files.filter(f => f.name.startsWith('file-')).map(f => [f.name.slice(5), f.id]));
       if (main && main.modifiedTime !== st.remoteMod) {
-        const { header, notes } = await unpackMain(await dGet(main.id), dk);
+        const { header, notes, locker } = await unpackMain(await dGet(main.id), dk);
+        if (locker && (!S.settings.locker || (locker.hAt || 0) > (S.settings.locker.hAt || 0))) S.settings.locker = locker;
         if ((header.hAt || 0) > (st.header?.hAt || 0)) st.header = { pw: header.pw, rc: header.rc, hint: header.hint || '', hAt: header.hAt };
         for (const n of notes) {
           if (!n.images?.length) continue;
@@ -325,9 +329,15 @@ async function driveSync({ interactive = false, quiet = true } = {}) {
       const needPush = !main || st.dirty || newest > (st.pushedAt || 0) || (st.header?.hAt || 0) > (st.headerPushed || 0);
       if (!needPush) break;
       if (main) { const m = await dMeta(main.id); if (m.modifiedTime !== st.remoteMod) continue; } // another phone just saved: merge again
-      const used = new Set();
+      const used = new Set(), usedF = new Set();
       const payload = [];
       for (const n of S.notes.values()) {
+        for (const id of fileIdsOf(n)) {
+          usedF.add(id);
+          if (dfiles.has(id)) continue;
+          const bytes = await getFileBytes(id);
+          if (bytes) { const r = await dCreate('file-' + id, await encBytes(dk, bytes)); dfiles.set(id, r.id); }
+        }
         if (!n.images?.length) { payload.push(n); continue; }
         const c = { ...n, images: [] };
         for (const d of n.images) {
@@ -343,6 +353,7 @@ async function driveSync({ interactive = false, quiet = true } = {}) {
       st.remoteMod = res.modifiedTime; st.pushedAt = newest; st.headerPushed = st.header?.hAt || 0; st.dirty = false;
       let del = 0;
       for (const [h, id] of imgs) if (!used.has(h) && del++ < 20) await dDelete(id).catch(() => {});
+      for (const [h, id] of dfiles) if (!usedF.has(h) && del++ < 40) await dDelete(id).catch(() => {});
       break;
     }
     st.lastSync = Date.now();
@@ -538,10 +549,13 @@ async function disablePassword() {
 
 /* ---------- views ---------- */
 const live = () => [...S.notes.values()].filter(n => !n.deleted);
-function matchesQ(n, q) { return [n.title, n.body, ...(n.items || []).map(i => i.t), ...(n.labels || [])].join('\n').toLowerCase().includes(q); }
+function matchesQ(n, q) { return [n.title, n.body, ...(n.items || []).map(i => i.t), ...(n.labels || []), ...(n.files || []).map(f => f.name), ...(n.locked ? [] : Object.values(n.idc?.f || {}))].join('\n').toLowerCase().includes(q); }
 function visible() {
   const q = S.q.toLowerCase().trim();
   let list = live();
+  if (S.view === 'locker') return list.filter(n => n.locked && !n.trashedAt && (!q || (n.title || '').toLowerCase().includes(q))).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  if (S.view === 'cat' && S.cat === 'id') return list.filter(n => n.type === 'id' && !n.trashedAt && (!q || matchesQ(n, q))).sort((a, b) => (b.updated || 0) - (a.updated || 0));
+  list = list.filter(n => !n.locked || S.view === 'trash');
   if (q) list = list.filter(n => !n.trashedAt && matchesQ(n, q));
   else if (S.view === 'trash') list = list.filter(n => n.trashedAt);
   else if (S.view === 'archive') list = list.filter(n => n.archived && !n.trashedAt);
@@ -562,9 +576,13 @@ function renderDrawer() {
   const item = (id, icon, text, active, cnt) => `<button class="dr-item${active ? ' active' : ''}" data-go="${esc(id)}" title="${esc(text)}">${ico(icon)}<span>${esc(text)}</span>${cnt ? `<em class="cnt">${cnt}</em>` : ''}</button>`;
   const contactsN = ORG.contacts(live()).length;
   const folders = ORG.CATS.filter(c => c.id !== 'contact' && cc[c.id]);
+  const nFiles = live().filter(n => !n.trashedAt && !n.locked).reduce((a, n) => a + (n.files || []).length, 0);
+  const nLocker = live().filter(n => n.locked && !n.trashedAt).length;
   $('#drawerList').innerHTML =
     item('notes', 'bulb', 'सभी नोट्स', v === 'notes') +
     item('contacts', 'person', 'संपर्क', v === 'contacts', contactsN) +
+    item('files', 'attach', 'फ़ाइलें', v === 'files', nFiles) +
+    item('locker', 'vault', 'लॉकर', v === 'locker', nLocker) +
     (folders.length ? '<div class="dr-h">स्मार्ट फ़ोल्डर</div>' + folders.map(c => item('cat:' + c.id, c.icon, c.name, v === 'cat' && S.cat === c.id, cc[c.id])).join('') : '') +
     (L.length ? '<div class="dr-h">लेबल</div>' + L.map(l => item('label:' + l, 'label', l, v === 'label' && S.label === l)).join('') : '') +
     '<div class="dr-sep"></div>' +
@@ -584,6 +602,8 @@ function go(where) {
 }
 
 function cardHTML(n) {
+  if (n.type === 'id') return idCardHTML(n);
+  if (n.locked) return `<article class="card secret" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0"><div class="c-in">${n.title ? `<h4>${esc(n.title)}</h4>` : ''}<div class="c-secret">${ico('lock')}<span>लॉकर में</span></div></div></article>`;
   const secret = isSecret(n);
   if (secret && S.view !== 'trash') {
     return `<article class="card secret" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0">
@@ -598,7 +618,7 @@ function cardHTML(n) {
   return `<article class="card" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0">
     ${imgs.length ? `<div class="c-img${imgs.length === 1 ? ' one' : ''}">${imgs.slice(0, 6).map(s => `<img src="${s}" alt="" loading="lazy">`).join('')}</div>` : ''}
     ${n.pinned && S.view !== 'trash' ? `<span class="pin">${ico('pin')}</span>` : ''}
-    ${(n.title || n.body || items.length || n.labels?.length) ? `<div class="c-in">
+    ${(n.title || n.body || items.length || n.labels?.length || !n.files?.length) ? `<div class="c-in">
       ${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
       ${n.type !== 'list' && n.body ? `<div class="c-body">${esc(n.body)}</div>` : ''}
       ${open.slice(0, 8).map(li).join('')}
@@ -606,6 +626,7 @@ function cardHTML(n) {
       ${done.length ? `<div class="c-more">${done.length} पूरे</div>` : ''}
       ${n.labels?.length ? `<div class="chips">${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}
     </div>` : ''}
+    ${n.files?.length ? `<div class="c-files">${n.files.slice(0, 3).map(f => `<span class="fpill">${ico(kindIcon(kindOf(f)))}<span>${esc(f.name)}</span></span>`).join('')}${n.files.length > 3 ? `<span class="fpill">+${n.files.length - 3}</span>` : ''}</div>` : ''}
   </article>`;
 }
 function contactsHTML() {
@@ -629,17 +650,19 @@ function render() {
   renderDrawer();
   setSync(S.syncState);
   seti($('#layoutBtn'), pref.layout === 'grid' ? 'rows' : 'grid', pref.layout === 'grid' ? 'लिस्ट व्यू' : 'ग्रिड व्यू');
-  $('#fabs').classList.toggle('hidden', ['trash', 'settings', 'contacts'].includes(S.view));
+  $('#fabs').classList.toggle('hidden', ['trash', 'settings', 'contacts', 'files'].includes(S.view));
   if (S.view === 'settings' && !S.q) return renderSettings();
   if (S.view === 'contacts') { $('#main').innerHTML = `<p class="sec-h">संपर्क</p>` + contactsHTML(); return; }
+  if (S.view === 'files') { $('#main').innerHTML = `<p class="sec-h">फ़ाइलें</p>` + filesViewHTML(); return; }
   const list = visible(), cls = 'grid' + (pref.layout === 'list' ? ' list' : '');
   let html = '';
   if (S.view === 'trash') html += `<p class="sec-h">${TRASH_DAYS} दिन बाद अपने-आप हट जाते हैं</p>`;
   if (S.view === 'label') html += `<p class="sec-h">${esc(S.label)}</p>`;
   if (S.view === 'cat') html += `<p class="sec-h">${esc(ORG.CAT[S.cat]?.name || '')}</p>`;
+  if (S.view === 'locker') html += `<p class="sec-h">लॉकर ${lockerOpen() ? '· खुला' : ''}</p>`;
   if (S.q) html += `<p class="sec-h">${list.length} नतीजे</p>`;
   if (!list.length) {
-    const msg = { notes: ['bulb', 'आपके नोट्स यहाँ दिखेंगे'], archive: ['archive', 'आर्काइव खाली है'], trash: ['del', 'ट्रैश खाली है'], label: ['label', 'कोई नोट नहीं'], cat: ['bulb', 'कोई नोट नहीं'] }[S.view] || ['search', ''];
+    const msg = { locker: ['vault', 'नोट खोलकर ' + '⋮' + ' के पास वाले ताले से उसे लॉकर में रखें। पहचान पत्र भी यहाँ सुरक्षित रहते हैं।'], notes: ['bulb', 'आपके नोट्स यहाँ दिखेंगे'], archive: ['archive', 'आर्काइव खाली है'], trash: ['del', 'ट्रैश खाली है'], label: ['label', 'कोई नोट नहीं'], cat: ['bulb', 'कोई नोट नहीं'] }[S.view] || ['search', ''];
     html += `<div class="empty">${ico(S.q ? 'search' : msg[0])}<p>${S.q ? 'कुछ नहीं मिला' : msg[1]}</p></div>`;
   } else if (!S.q && S.view !== 'trash' && list.some(n => n.pinned)) {
     const pin = list.filter(n => n.pinned), rest = list.filter(n => !n.pinned);
@@ -652,11 +675,11 @@ $('#main').addEventListener('click', async e => {
   const cp = e.target.closest('[data-copy]');
   if (cp) { try { await navigator.clipboard.writeText(cp.dataset.copy); toast('कॉपी हो गया'); } catch {} return; }
   if (e.target.closest('a')) return;
-  const ct = e.target.closest('.contact'); if (ct) return openEditor(S.notes.get(ct.dataset.note));
+  const ct = e.target.closest('.contact'); if (ct) return openNote(S.notes.get(ct.dataset.note));
   const g = e.target.closest('[data-go]'); if (g) return go(g.dataset.go);
-  const c = e.target.closest('.card'); if (c) openEditor(S.notes.get(c.dataset.id));
+  const c = e.target.closest('.card'); if (c) openNote(S.notes.get(c.dataset.id));
 });
-$('#main').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('.card'); if (c) openEditor(S.notes.get(c.dataset.id)); } });
+$('#main').addEventListener('keydown', e => { if (e.key === 'Enter') { const c = e.target.closest('.card'); if (c) openNote(S.notes.get(c.dataset.id)); } });
 
 /* ---------- settings ---------- */
 function renderSettings() {
@@ -670,6 +693,11 @@ function renderSettings() {
       <div class="acts"><button class="btn primary" data-act="dSync">अभी सिंक करें</button><button class="btn" data-act="dPw">बैकअप पासवर्ड बदलें</button><button class="btn danger" data-act="dOff">हटाएँ</button></div>`
     : `<p>नोट्स एन्क्रिप्ट होकर आपकी Drive में रहेंगे और जिस फ़ोन में यही खाता जोड़ेंगे, वहाँ सिंक हो जाएँगे।</p>
       <div class="acts"><button class="btn primary" data-act="dOn">Google खाता जोड़ें</button></div>`}
+  </div>
+  <div class="panel">
+    <h3>${ico('vault')}लॉकर</h3>
+    ${lockerSet() ? `<div class="acts"><button class="btn" data-act="lkPin">लॉकर PIN बदलें</button>${lockerOpen() ? '<button class="btn" data-act="lkClose">अभी बंद करें</button>' : ''}</div>`
+    : `<p>पासवर्ड, ID कार्ड और गोपनीय PDF अलग PIN वाले लॉकर में रखें।</p><div class="acts"><button class="btn" data-act="lkOn">लॉकर PIN बनाएँ</button></div>`}
   </div>
   <div class="panel">
     <h3>${ico('lock')}ऐप लॉक</h3>
@@ -689,15 +717,23 @@ function renderSettings() {
 }
 $('#main').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
-  ({ dOn: driveConnect, dSync: () => driveSync({ interactive: true, quiet: false }), dPw: driveChangePassword, dOff: driveDisconnect, pwOn: enablePassword, pwChange: changePassword, pwOff: disablePassword })[b.dataset.act]?.();
+  ({ dOn: driveConnect, dSync: () => driveSync({ interactive: true, quiet: false }), dPw: driveChangePassword, dOff: driveDisconnect, pwOn: enablePassword, pwChange: changePassword, pwOff: disablePassword, lkOn: () => setupLocker().then(render), lkPin: changeLockerPin, lkClose: () => { closeLocker(); render(); } })[b.dataset.act]?.();
 });
 
 /* ---------- editor ---------- */
 let E = null;
 const saveSoon = debounce(() => saveEditor(), 600);
-function blankNote(type) { return { id: uid(), title: '', body: '', type: type || 'text', items: type === 'list' ? [{ t: '', done: false }] : [], color: '', labels: S.view === 'label' ? [S.label] : [], cat: S.view === 'cat' ? S.cat : undefined, pinned: false, archived: false, trashedAt: 0, images: [], created: Date.now(), updated: 0 }; }
-const isEmpty = n => !n.title.trim() && !n.body.trim() && !(n.items || []).some(i => i.t.trim()) && !(n.images || []).length;
+function blankNote(type) { return { id: uid(), title: '', body: '', type: type || 'text', items: type === 'list' ? [{ t: '', done: false }] : [], color: '', labels: S.view === 'label' ? [S.label] : [], cat: S.view === 'cat' && S.cat !== 'id' ? S.cat : undefined, locked: S.view === 'locker' && lockerOpen() ? true : undefined, pinned: false, archived: false, trashedAt: 0, images: [], files: [], created: Date.now(), updated: 0 }; }
+const isEmpty = n => !n.title.trim() && !(n.body || '').trim() && !(n.items || []).some(i => i.t.trim()) && !(n.images || []).length && !(n.files || []).length && !Object.values(n.idc?.f || {}).some(v => String(v).trim());
 
+async function openNote(n) {
+  if (!n) return;
+  if (n.locked) {
+    if (!(await openLocker())) return;
+    try { n = await unsealNote(n); } catch { return toast('यह नोट खुल नहीं सका'); }
+  }
+  openEditor(n);
+}
 function openEditor(note, isNew) {
   if (!note) return;
   E = { n: structuredClone(note), isNew: !!isNew, dirty: false };
@@ -705,7 +741,7 @@ function openEditor(note, isNew) {
   $('#editor').dataset.c = n.color || '';
   $('#edTitle').value = n.title || '';
   $('#edText').value = n.body || '';
-  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat();
+  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); $('#moreMenu').classList.add('hidden');
   $('#edColors').classList.add('hidden');
   $('#edTime').textContent = n.updated ? 'बदला गया: ' + fmt(n.updated) : '';
   $('#editorWrap').classList.remove('hidden');
@@ -722,7 +758,7 @@ function closeEditor(fromPop) {
   if (!fromPop && history.state?.ed) history.back();
   render();
 }
-addEventListener('popstate', () => { if (E) closeEditor(true); else if (document.body.classList.contains('drawer-open')) document.body.classList.remove('drawer-open'); });
+addEventListener('popstate', () => { if (E) { if (!history.state?.ed) closeEditor(true); } else if (document.body.classList.contains('drawer-open')) document.body.classList.remove('drawer-open'); });
 
 function saveEditor() {
   if (!E || !E.dirty || !S.key) return;
@@ -730,7 +766,8 @@ function saveEditor() {
   if (E.isNew && isEmpty(n)) return;
   if (n.type === 'list') n.items = n.items.filter((it, i, a) => it.t.trim() || i === a.length - 1 || false);
   E.isNew = false; E.dirty = false;
-  saveNote(structuredClone(n));
+  if (n.locked) { L.at = Date.now(); sealNote(structuredClone(n)).then(sn => saveNote(sn)); }
+  else saveNote(structuredClone(n));
   $('#edTime').textContent = 'बदला गया: ' + fmt(Date.now());
   renderCat();
 }
@@ -750,8 +787,9 @@ $('#edTitle').oninput = e => { E.n.title = e.target.value; touch(); };
 $('#edText').oninput = e => { E.n.body = e.target.value; autoGrow(e.target); touch(); };
 
 function renderEdMode() {
-  const list = E.n.type === 'list';
-  $('#edText').classList.toggle('hidden', list); $('#edList').classList.toggle('hidden', !list);
+  const list = E.n.type === 'list', id = E.n.type === 'id';
+  $('#edText').classList.toggle('hidden', list || id); $('#edList').classList.toggle('hidden', !list);
+  $('#editor').classList.toggle('is-id', id);
   if (list) renderList();
 }
 function renderList(focusIdx) {
@@ -828,7 +866,8 @@ function renderEdBar() {
   seti($('#edCheck'), n.type === 'list' ? 'rows' : 'check', n.type === 'list' ? 'साधारण नोट बनाएँ' : 'चेकलिस्ट बनाएँ');
   seti($('#edLabel'), 'label', 'लेबल'); seti($('#edCopy'), 'copy', 'टेक्स्ट कॉपी करें');
   seti($('#edRestore'), 'restore', 'वापस लाएँ'); seti($('#edDelete'), tr ? 'delForever' : 'del', tr ? 'हमेशा के लिए हटाएँ' : 'ट्रैश में डालें');
-  ['edPin', 'edArchive', 'edColor', 'edImage', 'edCheck', 'edLabel'].forEach(id => $('#' + id).classList.toggle('hidden', tr));
+  seti($('#edLock'), n.locked ? 'lock' : 'unlock', n.locked ? 'लॉकर में है — निकालें' : 'लॉकर में रखें'); $('#edLock').classList.toggle('on', !!n.locked);
+  ['edPin', 'edArchive', 'edColor', 'edImage', 'edAttach', 'edMic', 'edLock', 'edMore'].forEach(id => $('#' + id).classList.toggle('hidden', tr));
   $('#edRestore').classList.toggle('hidden', !tr);
   ['edTitle', 'edText'].forEach(id => { $('#' + id).readOnly = tr; });
 }
@@ -894,4 +933,4 @@ function toast(msg, act, fn) {
   $('#toast').classList.remove('hidden'); clearTimeout(toastT); toastT = setTimeout(() => $('#toast').classList.add('hidden'), act ? 6000 : 3200);
 }
 
-boot().catch(e => { document.body.innerHTML = '<p style="padding:20px">ऐप शुरू नहीं हो सका: ' + esc(e.message) + '</p>'; });
+

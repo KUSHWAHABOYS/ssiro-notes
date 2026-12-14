@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; script-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; object-src 'none'; base-uri 'self'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://www.googleapis.com https://oauth2.googleapis.com https://accounts.google.com; img-src 'self' data: blob: https://*.googleusercontent.com; style-src 'self' 'unsafe-inline' https://accounts.google.com; script-src 'self' https://accounts.google.com; frame-src https://accounts.google.com; media-src 'self' blob:; worker-src 'self'; object-src 'none'; base-uri 'self'">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#1f1f1f">
 <title>SSIRO Notes</title>
@@ -60,6 +60,7 @@
   <main class="main" id="main"></main>
 
   <div class="fabs" id="fabs">
+    <button class="fab mini" id="newId" aria-label="पहचान पत्र" title="पहचान पत्र"></button>
     <button class="fab mini" id="newList" aria-label="नई चेकलिस्ट" title="नई चेकलिस्ट"></button>
     <button class="fab" id="newNote" aria-label="नया नोट" title="नया नोट"></button>
   </div>
@@ -77,8 +78,10 @@
     <div class="ed-body" id="edBody">
       <div class="ed-images" id="edImages"></div>
       <input class="ed-title" id="edTitle" placeholder="शीर्षक" maxlength="300">
+      <div class="ed-id hidden" id="edId"></div>
       <textarea class="ed-text" id="edText" placeholder="नोट लिखें…"></textarea>
       <div class="ed-list hidden" id="edList"></div>
+      <div class="ed-files" id="edFiles"></div>
       <div class="ed-meta"><label class="cat-pill" title="फ़ोल्डर"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z"/></svg><select id="edCat" aria-label="फ़ोल्डर"></select></label></div>
       <div class="ed-labels" id="edLabels"></div>
       <p class="ed-time" id="edTime"></p>
@@ -87,15 +90,29 @@
     <div class="ed-bar">
       <button class="ib" id="edColor" aria-label="रंग"></button>
       <button class="ib" id="edImage" aria-label="फ़ोटो जोड़ें"></button>
-      <button class="ib" id="edCheck" aria-label="चेकलिस्ट"></button>
-      <button class="ib" id="edLabel" aria-label="लेबल"></button>
-      <button class="ib" id="edCopy" aria-label="टेक्स्ट कॉपी करें"></button>
+      <button class="ib" id="edAttach"></button>
+      <button class="ib" id="edMic"></button>
+      <button class="ib" id="edLock"></button>
+      <button class="ib" id="edMore"></button>
+      <button class="ib hidden" id="edCheck" aria-label="चेकलिस्ट"></button>
+      <button class="ib hidden" id="edLabel" aria-label="लेबल"></button>
+      <button class="ib hidden" id="edCopy" aria-label="टेक्स्ट कॉपी करें"></button>
       <span class="flex"></span>
       <button class="ib" id="edRestore" aria-label="वापस लाएँ"></button>
       <button class="ib" id="edDelete" aria-label="हटाएँ"></button>
     </div>
+    <div class="more-menu hidden" id="moreMenu"></div>
+    <div class="rec-bar hidden" id="recBar"><span class="rec-dot"></span><span>रिकॉर्डिंग</span><b id="recTime">0:00</b><button class="ib" id="recStop"></button></div>
     <input type="file" id="imgInput" accept="image/*" multiple hidden>
+    <input type="file" id="fileInput" multiple hidden>
+    <input type="file" id="scanInput" accept="image/*" capture="environment" hidden>
   </div>
+</div>
+
+<!-- FILE VIEWER -->
+<div class="viewer hidden" id="viewer">
+  <div class="v-top"><button class="ib" id="vBack"></button><span class="v-title" id="vTitle"></span><span class="v-zoom" id="vZoom"><button class="ib" id="vOut"></button><button class="ib" id="vIn"></button></span><button class="ib" id="vShare"></button><button class="ib" id="vDl"></button></div>
+  <div class="v-body" id="vBody"></div>
 </div>
 
 <!-- PASSWORD PROMPT -->
@@ -114,5 +131,6 @@
 <script src="config.js"></script>
 <script src="organizer.js"></script>
 <script src="app.js"></script>
+<script src="features.js"></script>
 </body>
 </html>
