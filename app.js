@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.1.0';
+const APP_VER = '2.2.0';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -11,6 +11,7 @@ const te = new TextEncoder(), td = new TextDecoder();
 
 /* ---------- icons ---------- */
 const P = {
+  sun:'M6.76 4.84l-1.8-1.79-1.41 1.41 1.79 1.79 1.42-1.41zM4 10.5H1v2h3v-2zm9-9.95h-2V3.5h2V.55zm7.45 3.91l-1.41-1.41-1.79 1.79 1.41 1.41 1.79-1.79zm-3.21 13.7l1.79 1.8 1.41-1.41-1.8-1.79-1.4 1.4zM20 10.5v2h3v-2h-3zm-8-5c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6-2.69-6-6-6zm-1 16.95h2V19.5h-2v2.95zm-7.45-3.91l1.41 1.41 1.79-1.8-1.41-1.41-1.79 1.8z',
   key:'M12.65 10C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H17v4h4v-4h2v-4H12.65zM7 14c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
   person:'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z',
   money:'M11.8 10.9c-2.27-.59-3-1.2-3-2.15 0-1.09 1.01-1.85 2.7-1.85 1.78 0 2.44.85 2.5 2.1h2.21c-.07-1.72-1.12-3.3-3.21-3.81V3h-3v2.16c-1.94.42-3.5 1.68-3.5 3.61 0 2.31 1.91 3.46 4.7 4.13 2.5.6 3 1.48 3 2.41 0 .69-.49 1.79-2.7 1.79-2.06 0-2.87-.92-2.98-2.1h-2.2c.12 2.19 1.76 3.42 3.68 3.83V21h3v-2.15c1.95-.37 3.5-1.5 3.5-3.55 0-2.84-2.43-3.81-4.7-4.4z',
@@ -63,7 +64,7 @@ const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const uid = () => Date.now().toString(36) + '-' + b64(crypto.getRandomValues(new Uint8Array(9))).replace(/[+/=]/g, '');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const debounce = (fn, ms) => { let t; const d = (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; d.flush = () => { clearTimeout(t); return fn(); }; d.cancel = () => clearTimeout(t); return d; };
-const fmt = ts => ts ? new Intl.DateTimeFormat('hi-IN', { dateStyle: 'medium', timeStyle: 'short' }).format(ts) : '—';
+const fmt = ts => ts ? new Intl.DateTimeFormat(I18N.locale(), { dateStyle: 'medium', timeStyle: 'short' }).format(ts) : '—';
 const ago = ts => { if (!ts) return 'कभी नहीं'; const m = Math.round((Date.now() - ts) / 60000); if (m < 1) return 'अभी'; if (m < 60) return m + ' मिनट पहले'; const h = Math.round(m / 60); if (h < 24) return h + ' घंटे पहले'; return Math.round(h / 24) + ' दिन पहले'; };
 const today = () => new Date().toISOString().slice(0, 10);
 
@@ -573,7 +574,7 @@ function catCounts() {
 
 function renderDrawer() {
   const L = allLabels(), v = S.view, cc = catCounts();
-  const item = (id, icon, text, active, cnt) => `<button class="dr-item${active ? ' active' : ''}" data-go="${esc(id)}" title="${esc(text)}">${ico(icon)}<span>${esc(text)}</span>${cnt ? `<em class="cnt">${cnt}</em>` : ''}</button>`;
+  const item = (id, icon, text, active, cnt, user) => `<button class="dr-item${active ? ' active' : ''}${user ? ' nt' : ''}" data-go="${esc(id)}" title="${esc(text)}">${ico(icon)}<span>${esc(text)}</span>${cnt ? `<em class="cnt">${cnt}</em>` : ''}</button>`;
   const contactsN = ORG.contacts(live()).length;
   const folders = ORG.CATS.filter(c => c.id !== 'contact' && cc[c.id]);
   const nFiles = live().filter(n => !n.trashedAt && !n.locked).reduce((a, n) => a + (n.files || []).length, 0);
@@ -584,7 +585,7 @@ function renderDrawer() {
     item('files', 'attach', 'फ़ाइलें', v === 'files', nFiles) +
     item('locker', 'vault', 'लॉकर', v === 'locker', nLocker) +
     (folders.length ? '<div class="dr-h">स्मार्ट फ़ोल्डर</div>' + folders.map(c => item('cat:' + c.id, c.icon, c.name, v === 'cat' && S.cat === c.id, cc[c.id])).join('') : '') +
-    (L.length ? '<div class="dr-h">लेबल</div>' + L.map(l => item('label:' + l, 'label', l, v === 'label' && S.label === l)).join('') : '') +
+    (L.length ? '<div class="dr-h">लेबल</div>' + L.map(l => item('label:' + l, 'label', l, v === 'label' && S.label === l, 0, true)).join('') : '') +
     '<div class="dr-sep"></div>' +
     item('archive', 'archive', 'आर्काइव', v === 'archive') +
     item('trash', 'del', 'ट्रैश', v === 'trash') +
@@ -603,30 +604,30 @@ function go(where) {
 
 function cardHTML(n) {
   if (n.type === 'id') return idCardHTML(n);
-  if (n.locked) return `<article class="card secret" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0"><div class="c-in">${n.title ? `<h4>${esc(n.title)}</h4>` : ''}<div class="c-secret">${ico('lock')}<span>लॉकर में</span></div></div></article>`;
+  if (n.locked) return `<article class="card secret" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0"><div class="c-in">${n.title ? `<h4 class="nt">${esc(n.title)}</h4>` : ''}<div class="c-secret">${ico('lock')}<span>लॉकर में</span></div></div></article>`;
   const secret = isSecret(n);
   if (secret && S.view !== 'trash') {
     return `<article class="card secret" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0">
       ${n.pinned ? `<span class="pin">${ico('pin')}</span>` : ''}
-      <div class="c-in">${n.title ? `<h4>${esc(n.title)}</h4>` : ''}<div class="c-secret">${ico('key')}<span>गोपनीय — खोलने के लिए टैप करें</span></div></div>
+      <div class="c-in">${n.title ? `<h4 class="nt">${esc(n.title)}</h4>` : ''}<div class="c-secret">${ico('key')}<span>गोपनीय — खोलने के लिए टैप करें</span></div></div>
     </article>`;
   }
   const imgs = n.images || [];
   const items = n.type === 'list' ? (n.items || []) : [];
   const open = items.filter(i => !i.done), done = items.filter(i => i.done);
-  const li = i => `<div class="c-li${i.done ? ' done' : ''}">${ico(i.done ? 'check' : 'box')}<span>${esc(i.t)}</span></div>`;
+  const li = i => `<div class="c-li${i.done ? ' done' : ''}">${ico(i.done ? 'check' : 'box')}<span class="nt">${esc(i.t)}</span></div>`;
   return `<article class="card" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0">
     ${imgs.length ? `<div class="c-img${imgs.length === 1 ? ' one' : ''}">${imgs.slice(0, 6).map(s => `<img src="${s}" alt="" loading="lazy">`).join('')}</div>` : ''}
     ${n.pinned && S.view !== 'trash' ? `<span class="pin">${ico('pin')}</span>` : ''}
     ${(n.title || n.body || items.length || n.labels?.length || !n.files?.length) ? `<div class="c-in">
-      ${n.title ? `<h4>${esc(n.title)}</h4>` : ''}
-      ${n.type !== 'list' && n.body ? `<div class="c-body">${esc(n.body)}</div>` : ''}
+      ${n.title ? `<h4 class="nt">${esc(n.title)}</h4>` : ''}
+      ${n.type !== 'list' && n.body ? `<div class="c-body nt">${esc(n.body)}</div>` : ''}
       ${open.slice(0, 8).map(li).join('')}
       ${open.length > 8 ? `<div class="c-more">+ ${open.length - 8}</div>` : ''}
       ${done.length ? `<div class="c-more">${done.length} पूरे</div>` : ''}
-      ${n.labels?.length ? `<div class="chips">${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}
+      ${n.labels?.length ? `<div class="chips nt">${n.labels.map(l => `<span class="chip">${esc(l)}</span>`).join('')}</div>` : ''}
     </div>` : ''}
-    ${n.files?.length ? `<div class="c-files">${n.files.slice(0, 3).map(f => `<span class="fpill">${ico(kindIcon(kindOf(f)))}<span>${esc(f.name)}</span></span>`).join('')}${n.files.length > 3 ? `<span class="fpill">+${n.files.length - 3}</span>` : ''}</div>` : ''}
+    ${n.files?.length ? `<div class="c-files">${n.files.slice(0, 3).map(f => `<span class="fpill">${ico(kindIcon(kindOf(f)))}<span class="nt">${esc(f.name)}</span></span>`).join('')}${n.files.length > 3 ? `<span class="fpill">+${n.files.length - 3}</span>` : ''}</div>` : ''}
   </article>`;
 }
 function contactsHTML() {
@@ -636,8 +637,8 @@ function contactsHTML() {
   return `<div class="contacts">${list.map(c => {
     const wa = /^[6-9]\d{9}$/.test(c.phone) ? '91' + c.phone : c.phone.replace('+', '');
     return `<div class="contact" data-note="${esc(c.notes[0])}">
-      <div class="av">${esc((c.name || '#').trim().charAt(0).toUpperCase())}</div>
-      <div class="ct-main"><b>${esc(c.name || 'बिना नाम')}</b><span>${esc(c.display || c.email)}</span>${c.display && c.email ? `<span>${esc(c.email)}</span>` : ''}</div>
+      <div class="av nt">${esc((c.name || '#').trim().charAt(0).toUpperCase())}</div>
+      <div class="ct-main"><b class="${c.name ? 'nt' : ''}">${esc(c.name || 'बिना नाम')}</b><span class="nt">${esc(c.display || c.email)}</span>${c.display && c.email ? `<span class="nt">${esc(c.email)}</span>` : ''}</div>
       <div class="ct-act">
         ${c.phone ? `<a class="ib" href="tel:${esc(c.phone)}" title="कॉल" aria-label="कॉल">${ico('call')}</a><a class="ib" href="https://wa.me/${esc(wa)}" target="_blank" rel="noopener" title="WhatsApp" aria-label="WhatsApp">${ico('chat')}</a>` : ''}
         ${c.email ? `<a class="ib" href="mailto:${esc(c.email)}" title="ईमेल" aria-label="ईमेल">${ico('mail')}</a>` : ''}
@@ -657,7 +658,7 @@ function render() {
   const list = visible(), cls = 'grid' + (pref.layout === 'list' ? ' list' : '');
   let html = '';
   if (S.view === 'trash') html += `<p class="sec-h">${TRASH_DAYS} दिन बाद अपने-आप हट जाते हैं</p>`;
-  if (S.view === 'label') html += `<p class="sec-h">${esc(S.label)}</p>`;
+  if (S.view === 'label') html += `<p class="sec-h nt">${esc(S.label)}</p>`;
   if (S.view === 'cat') html += `<p class="sec-h">${esc(ORG.CAT[S.cat]?.name || '')}</p>`;
   if (S.view === 'locker') html += `<p class="sec-h">लॉकर ${lockerOpen() ? '· खुला' : ''}</p>`;
   if (S.q) html += `<p class="sec-h">${list.length} नतीजे</p>`;
@@ -689,7 +690,7 @@ function renderSettings() {
   <div class="panel">
     <h3>${ico('cloudOk')}Google Drive</h3>
     ${driveOn() ? `
-      <p class="acct">${esc(st.email || 'Google खाता जुड़ा है')}<br><small>आखिरी सिंक: ${ago(st.lastSync)}</small></p>
+      <p class="acct"><span class="${st.email ? 'nt' : ''}">${esc(st.email || 'Google खाता जुड़ा है')}</span><br><small>आखिरी सिंक: ${ago(st.lastSync)}</small></p>
       <div class="acts"><button class="btn primary" data-act="dSync">अभी सिंक करें</button><button class="btn" data-act="dPw">बैकअप पासवर्ड बदलें</button><button class="btn danger" data-act="dOff">हटाएँ</button></div>`
     : `<p>नोट्स एन्क्रिप्ट होकर आपकी Drive में रहेंगे और जिस फ़ोन में यही खाता जोड़ेंगे, वहाँ सिंक हो जाएँगे।</p>
       <div class="acts"><button class="btn primary" data-act="dOn">Google खाता जोड़ें</button></div>`}
@@ -707,13 +708,15 @@ function renderSettings() {
     : `<div class="acts"><button class="btn" data-act="pwOn">पासवर्ड लगाएँ</button></div>`}
   </div>
   <div class="panel">
-    <h3>${ico('moon')}थीम</h3>
-    <div class="row2"><label>रंग</label><select id="theme">${[['auto', 'फ़ोन के अनुसार'], ['light', 'लाइट'], ['dark', 'डार्क']].map(([v, t]) => `<option value="${v}"${pref.theme === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
+    <h3>${ico('moon')}भाषा व रंग</h3>
+    <div class="row2"><label>भाषा</label><select id="lang"><option value="hi"${I18N.lang === 'hi' ? ' selected' : ''}>हिंदी</option><option value="en"${I18N.lang === 'en' ? ' selected' : ''}>English</option></select></div>
+    <div class="row2" style="margin-top:10px"><label>थीम</label><select id="theme">${[['auto', 'फ़ोन के अनुसार'], ['light', 'लाइट'], ['dark', 'डार्क']].map(([v, t]) => `<option value="${v}"${pref.theme === v ? ' selected' : ''}>${t}</option>`).join('')}</select></div>
   </div>
   <p class="hint foot">SSIRO Notes ${APP_VER} · <a href="privacy.html" target="_blank" rel="noopener">गोपनीयता नीति</a></p>
   </div>`;
   if ($('#lockMin')) $('#lockMin').onchange = async e => { S.settings.lockMin = +e.target.value; await saveSettings(); };
-  $('#theme').onchange = e => { pref.theme = e.target.value; };
+  $('#theme').onchange = e => { pref.theme = e.target.value; updThemeBtn(); };
+  $('#lang').onchange = e => I18N.set(e.target.value);
 }
 $('#main').addEventListener('click', e => {
   const b = e.target.closest('[data-act]'); if (!b) return;
@@ -839,8 +842,8 @@ function compressImage(file) {
 
 function renderLabels(focus) {
   const L = E.n.labels || [];
-  $('#edLabels').innerHTML = L.map((l, i) => `<span class="chip">${esc(l)}<button data-rml="${i}" aria-label="लेबल हटाएँ">${ico('close')}</button></span>`).join('') +
-    `<input id="labelIn" list="labelList" placeholder="+ लेबल" maxlength="40" class="${E.showLabel || L.length ? '' : 'hidden'}"><datalist id="labelList">${allLabels().filter(l => !L.includes(l)).map(l => `<option value="${esc(l)}">`).join('')}</datalist>`;
+  $('#edLabels').innerHTML = L.map((l, i) => `<span class="chip nt">${esc(l)}<button data-rml="${i}" aria-label="लेबल हटाएँ">${ico('close')}</button></span>`).join('') +
+    `<input id="labelIn" list="labelList" placeholder="+ लेबल" maxlength="40" class="${E.showLabel || L.length ? '' : 'hidden'}"><datalist id="labelList" class="nt">${allLabels().filter(l => !L.includes(l)).map(l => `<option value="${esc(l)}">`).join('')}</datalist>`;
   const inp = $('#labelIn');
   inp.onkeydown = e => { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addLabel(inp.value); } };
   inp.onchange = () => { if (allLabels().includes(inp.value.trim())) addLabel(inp.value); };
@@ -899,6 +902,11 @@ $('#menuBtn').onclick = () => {
 document.body.classList.toggle('mini', pref.mini);
 $('#scrim').onclick = () => { document.body.classList.remove('drawer-open'); if (history.state?.dr) history.back(); };
 $('#lockBtn').onclick = () => lock();
+const isDark = () => document.documentElement.dataset.theme === 'dark';
+function updThemeBtn() { seti($('#themeBtn'), isDark() ? 'sun' : 'moon', isDark() ? 'लाइट मोड' : 'डार्क मोड'); }
+$('#themeBtn').onclick = () => { pref.theme = isDark() ? 'light' : 'dark'; updThemeBtn(); if (S.view === 'settings') render(); };
+updThemeBtn();
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', updThemeBtn);
 $('#layoutBtn').onclick = () => { pref.layout = pref.layout === 'grid' ? 'list' : 'grid'; render(); };
 $('#syncBtn').onclick = () => driveSync({ interactive: true, quiet: false });
 $('#q').oninput = debounce(e => { S.q = e.target.value; $('#qClear').classList.toggle('hidden', !S.q); render(); }, 150);

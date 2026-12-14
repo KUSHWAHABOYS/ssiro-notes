@@ -161,8 +161,8 @@ function idCardHTML(n) {
   return `<article class="card idcard" data-id="${esc(n.id)}" tabindex="0">
     <div class="idc-top">${ico('badge')}<span>${esc(kind === 'other' && f.label ? f.label : k.name)}</span>${n.locked ? ico('lock') : ''}</div>
     <div class="c-in">
-      <b>${esc(n.locked ? (n.title || 'लॉकर में') : (f.name || n.title || ''))}</b>
-      ${n.locked ? '' : `<div class="idc-num">${esc(maskNum(f.number))}</div>`}
+      <b class="${n.locked && !n.title ? '' : 'nt'}">${esc(n.locked ? (n.title || 'लॉकर में') : (f.name || n.title || ''))}</b>
+      ${n.locked ? '' : `<div class="idc-num nt">${esc(maskNum(f.number))}</div>`}
       ${ex ? `<span class="idc-ex ${ex.cls}">${ex.text}</span>` : ''}
     </div>
   </article>`;
@@ -209,7 +209,7 @@ $('#edId').addEventListener('click', async e => {
 /* ---------- attachments in the editor ---------- */
 function renderFiles() {
   const files = E.n.files || [];
-  $('#edFiles').innerHTML = files.map((f, i) => `<div class="fchip" data-fi="${i}">${ico(kindIcon(kindOf(f)))}<span class="fn">${esc(f.name)}</span><small>${fmtSize(f.size)}</small><button class="ib sm" data-rmf="${i}" aria-label="हटाएँ" title="हटाएँ">${ico('close')}</button></div>`).join('');
+  $('#edFiles').innerHTML = files.map((f, i) => `<div class="fchip" data-fi="${i}">${ico(kindIcon(kindOf(f)))}<span class="fn nt">${esc(f.name)}</span><small>${fmtSize(f.size)}</small><button class="ib sm" data-rmf="${i}" aria-label="हटाएँ" title="हटाएँ">${ico('close')}</button></div>`).join('');
 }
 $('#edFiles').addEventListener('click', e => {
   const rm = e.target.closest('[data-rmf]');
@@ -246,7 +246,7 @@ async function toggleRecord() {
     REC.mr = null;
     if (!E || blob.size < 500) return;
     const ext = type.includes('mp4') ? 'm4a' : 'webm';
-    const name = `आवाज़ ${new Date().toLocaleString('hi-IN', { dateStyle: 'short', timeStyle: 'short' }).replace(/[/:]/g, '-')}.${ext}`;
+    const name = `${t('आवाज़')} ${new Date().toLocaleString(I18N.locale(), { dateStyle: 'short', timeStyle: 'short' }).replace(/[/:]/g, '-')}.${ext}`;
     await attachFiles([new File([blob], name, { type })]);
   };
   REC.mr.start();
@@ -307,7 +307,7 @@ $('#scanInput').onchange = async e => {
   const more = await dialog({ title: `${SCAN.pages.length} पेज स्कैन हुए`, msg: 'और पेज जोड़ें या PDF बना दें।', okText: 'PDF बनाएँ', cancelText: 'और पेज', });
   if (more === null) return pickScan();
   const pdf = buildPdf(SCAN.pages); SCAN.pages = [];
-  const name = `स्कैन ${new Date().toLocaleDateString('hi-IN').replace(/\//g, '-')}.pdf`;
+  const name = `${t('स्कैन')} ${new Date().toLocaleDateString(I18N.locale()).replace(/\//g, '-')}.pdf`;
   await attachFiles([new File([pdf], name, { type: 'application/pdf' })]);
   toast('PDF बन गई');
 };
@@ -315,9 +315,9 @@ $('#scanInput').onchange = async e => {
 /* ---------- share ---------- */
 async function shareNote() {
   const n = E.n;
-  const text = n.type === 'id' ? Object.entries(n.idc.f || {}).filter(([, v]) => v).map(([k, v]) => `${(IDK[n.idc.kind]?.fields.find(x => x[0] === k) || [k, k])[1]}: ${v}`).join('\n')
+  const text = n.type === 'id' ? Object.entries(n.idc.f || {}).filter(([, v]) => v).map(([k, v]) => `${t((IDK[n.idc.kind]?.fields.find(x => x[0] === k) || [k, k])[1])}: ${v}`).join('\n')
     : [n.title, n.type === 'list' ? n.items.map(i => (i.done ? '✓ ' : '• ') + i.t).join('\n') : n.body].filter(Boolean).join('\n\n');
-  if (navigator.share) { try { await navigator.share({ title: n.title || 'नोट', text }); } catch {} }
+  if (navigator.share) { try { await navigator.share({ title: n.title || t('नोट'), text }); } catch {} }
   else { try { await navigator.clipboard.writeText(text); toast('कॉपी हो गया'); } catch {} }
 }
 
@@ -373,7 +373,7 @@ async function openViewer(meta) {
   const k = kindOf(meta);
   const blob = new Blob([bytes], { type: meta.type || (k === 'pdf' ? 'application/pdf' : 'application/octet-stream') });
   V.url = URL.createObjectURL(blob);
-  $('#vTitle').textContent = meta.name;
+  $('#vTitle').textContent = meta.name; $('#vTitle').classList.add('nt');
   $('#vZoom').classList.toggle('hidden', k !== 'pdf');
   const body = $('#vBody');
   body.innerHTML = '<p class="v-msg">खुल रहा है…</p>';
@@ -475,6 +475,7 @@ $('#vShare').onclick = shareCurrent;
 $('#vIn').onclick = () => { if (V.pdf) { V.scale = Math.min(4, V.scale * 1.35); renderPdfPages(); } };
 $('#vOut').onclick = () => { if (V.pdf) { V.scale = Math.max(0.5, V.scale / 1.35); renderPdfPages(); } };
 addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#viewer').classList.contains('hidden')) { e.stopPropagation(); closeViewer(); } }, true);
+addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#moreMenu').classList.contains('hidden')) { e.stopPropagation(); $('#moreMenu').classList.add('hidden'); } }, true);
 
 /* ---------- all files view ---------- */
 function filesViewHTML() {
@@ -488,7 +489,7 @@ function filesViewHTML() {
   if (!rows.length) return `<div class="empty">${ico('attach')}<p>${q ? 'कुछ नहीं मिला' : 'नोट में PDF, Word, फ़ोटो या कोई भी फ़ाइल जोड़ें — सब यहाँ दिखेंगी'}</p></div>`;
   return `<div class="contacts">${rows.map(({ f, n }) => `<div class="contact frow" data-fnote="${esc(n.id)}" data-fid="${esc(f.id)}">
     <div class="av fav ${kindOf(f)}">${ico(kindIcon(kindOf(f)))}</div>
-    <div class="ct-main"><b>${esc(f.name)}</b><span>${fmtSize(f.size)}${n.title ? ' · ' + esc(n.title) : ''}</span></div>
+    <div class="ct-main nt"><b>${esc(f.name)}</b><span>${fmtSize(f.size)}${n.title ? ' · ' + esc(n.title) : ''}</span></div>
   </div>`).join('')}</div>`;
 }
 $('#main').addEventListener('click', e => {

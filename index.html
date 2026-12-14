@@ -30,7 +30,7 @@
     </form>
 
     <form id="recoverForm" class="hidden" autocomplete="off">
-      <p class="note-warn">पासवर्ड लगाते समय मिला <b>रिकवरी कोड</b> डालें। फिर नया पासवर्ड रखें — या खाली छोड़ दें तो पासवर्ड हट जाएगा।</p>
+      <p class="note-warn">पासवर्ड लगाते समय मिला रिकवरी कोड डालें। फिर नया पासवर्ड रखें — या खाली छोड़ दें तो पासवर्ड हट जाएगा।</p>
       <input type="text" id="rcIn" placeholder="रिकवरी कोड (XXXX-XXXX-…)" required autocapitalize="characters" spellcheck="false">
       <input type="password" id="rcNewPw" placeholder="नया पासवर्ड (वैकल्पिक)" autocomplete="new-password">
       <button class="btn primary wide" type="submit">खोलें</button>
@@ -49,6 +49,7 @@
     <label class="search"><i class="si" data-i="search"></i><input id="q" type="search" placeholder="खोजें" autocomplete="off"><button class="ib sm hidden" id="qClear" aria-label="खोज साफ़ करें"></button></label>
     <button class="ib" id="syncBtn" aria-label="Sync / बैकअप" title="Sync / बैकअप"></button>
     <button class="ib" id="layoutBtn" aria-label="लेआउट बदलें" title="लेआउट बदलें"></button>
+    <button class="ib" id="themeBtn"></button>
     <button class="ib" id="lockBtn" aria-label="लॉक करें" title="लॉक करें"></button>
   </header>
 
@@ -128,6 +129,7 @@
 
 <div class="toast hidden" id="toast"><span id="toastMsg"></span><button id="toastAct" class="hidden"></button></div>
 
+<script src="i18n.js"></script>
 <script src="config.js"></script>
 <script src="organizer.js"></script>
 <script src="app.js"></script>
