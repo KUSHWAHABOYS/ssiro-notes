@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.4.1';
+const APP_VER = '2.5.0';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -46,6 +46,8 @@ const P = {
   gear:'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
   grid:'M3 3v8h8V3H3zm6 6H5V5h4v4zm-6 4v8h8v-8H3zm6 6H5v-4h4v4zm4-16v8h8V3h-8zm6 6h-4V5h4v4zm-6 4v8h8v-8h-8zm6 6h-4v-4h4v4z',
   rows:'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zm0-10H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1z',
+  undo:'M12.5 8c-2.65 0-5.05.99-6.9 2.6L2 7v9h9l-3.62-3.62c1.39-1.16 3.16-1.88 5.12-1.88 3.54 0 6.55 2.31 7.6 5.5l2.37-.78C21.08 11.03 17.15 8 12.5 8z',
+  redo:'M18.4 10.6C16.55 8.99 14.15 8 11.5 8c-4.65 0-8.58 3.03-9.96 7.22L3.9 16c1.05-3.19 4.05-5.5 7.6-5.5 1.95 0 3.73.72 5.12 1.88L13 16h9V7l-3.6 3.6z',
   back:'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
   copy:'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
   download:'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
@@ -753,7 +755,7 @@ function openEditor(note, isNew) {
   $('#editor').dataset.c = n.color || '';
   $('#edTitle').value = n.title || '';
   $('#edText').value = n.body || '';
-  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); renderLinkBox(); maybeSafeView(); $('#moreMenu').classList.add('hidden');
+  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); renderLinkBox(); maybeSafeView(); hReset(); $('#moreMenu').classList.add('hidden');
   $('#edColors').classList.add('hidden');
   $('#edTime').textContent = n.updated ? 'बदला गया: ' + fmt(n.updated) : '';
   $('#editorWrap').classList.remove('hidden');
@@ -767,7 +769,7 @@ function closeEditor(fromPop) {
   if (!E) return;
   saveSoon.cancel(); saveEditor();
   const closedId = E.n.id, wasLocked = E.n.locked;
-  setSafeView(false);
+  setSafeView(false); hRecordSoon.cancel();
   E = null; $('#editorWrap').classList.add('hidden'); document.body.style.overflow = '';
   if (!wasLocked) setTimeout(() => suggestLocker(closedId), 300);
   if (!fromPop && history.state?.ed) history.back();
@@ -795,7 +797,57 @@ function renderCat() {
   sel.value = E.n.cat && E.n.cat !== auto ? E.n.cat : '';
 }
 $('#edCat').onchange = e => { if (!E) return; E.n.cat = e.target.value || undefined; touch(); };
-const touch = () => { if (!E) return; E.dirty = true; saveSoon(); };
+const touch = () => { if (!E) return; E.dirty = true; saveSoon(); if (!H.applying) hRecordSoon(); };
+
+/* ---------- undo / redo (title, text, checklist, photos, labels) ---------- */
+const H = { stack: [], idx: 0, applying: false, kind: '' };
+const H_MAX = 300;
+function hSnap() {
+  const n = E.n;
+  return { title: n.title || '', body: n.body || '', type: n.type, items: structuredClone(n.items || []), images: [...(n.images || [])], labels: [...(n.labels || [])], color: n.color || '' };
+}
+const hKey = s => JSON.stringify([s.title, s.body, s.type, s.items, s.labels, s.color, s.images.map(x => x.length + x.slice(-24))]);
+function hReset() { H.stack = E ? [hSnap()] : []; H.idx = 0; H.kind = ''; hRecordSoon.cancel(); hBtns(); }
+function hRecord() {
+  if (!E || H.applying) return;
+  const s = hSnap(); if (hKey(s) === hKey(H.stack[H.idx])) return;
+  H.stack.splice(H.idx + 1); H.stack.push(s);
+  if (H.stack.length > H_MAX) H.stack.shift();
+  H.idx = H.stack.length - 1; hBtns();
+}
+const hRecordSoon = debounce(hRecord, 700);
+function hFlush() { hRecordSoon.cancel(); hRecord(); }
+function hBtns() { $('#edUndo').disabled = !(H.idx > 0); $('#edRedo').disabled = !(H.idx < H.stack.length - 1); }
+function hApply(s) {
+  H.applying = true;
+  Object.assign(E.n, { title: s.title, body: s.body, type: s.type, items: structuredClone(s.items), images: [...s.images], labels: [...s.labels], color: s.color });
+  $('#edTitle').value = s.title; $('#edText').value = s.body; $('#editor').dataset.c = s.color;
+  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); autoGrow($('#edText'));
+  if (E.safe) { if (typeof hasSecrets === 'function' && hasSecrets(s.body)) renderSafeView(); else setSafeView(false); }
+  E.dirty = true; saveSoon(); H.applying = false; H.kind = ''; hBtns();
+}
+function hUndo() { if (!E) return; hFlush(); if (H.idx > 0) { H.idx--; hApply(H.stack[H.idx]); } }
+function hRedo() { if (!E) return; hFlush(); if (H.idx < H.stack.length - 1) { H.idx++; hApply(H.stack[H.idx]); } }
+$('#edUndo').onclick = hUndo; $('#edRedo').onclick = hRedo;
+/* keep the moment just before a deletion (or before typing after one) as its own step */
+$('#editor').addEventListener('beforeinput', e => {
+  if (!E || H.applying) return;
+  if (e.inputType === 'historyUndo') { e.preventDefault(); return hUndo(); }
+  if (e.inputType === 'historyRedo') { e.preventDefault(); return hRedo(); }
+  const k = e.inputType.startsWith('delete') ? 'del' : 'ins';
+  if (k !== H.kind) hFlush();
+  if (e.inputType === 'insertFromPaste' || e.inputType === 'deleteByCut') hFlush();
+  H.kind = k;
+}, true);
+$('#editor').addEventListener('input', e => { if (e.inputType === 'insertFromPaste' || e.inputType === 'deleteByCut' || e.inputType === 'deleteContentBackward' && e.target.value === '') setTimeout(hFlush, 0); }, true);
+/* buttons that change the note (tick, remove item, photo, label…) are a step each */
+$('#editor').addEventListener('click', e => { if (E && !e.target.closest('#edUndo,#edRedo')) setTimeout(hFlush, 0); }, true);
+addEventListener('keydown', e => {
+  if (!E || !(e.ctrlKey || e.metaKey) || e.altKey) return;
+  const k = e.key.toLowerCase();
+  if (k === 'z' && !e.shiftKey) { e.preventDefault(); hUndo(); }
+  else if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); hRedo(); }
+}, true);
 function autoGrow(t) { t.style.height = 'auto'; t.style.height = t.scrollHeight + 'px'; }
 
 $('#edTitle').oninput = e => { E.n.title = e.target.value; touch(); };
@@ -876,7 +928,7 @@ $('#edColors').onclick = e => { const b = e.target.closest('[data-col]'); if (!b
 
 function renderEdBar() {
   const n = E.n, tr = !!n.trashedAt;
-  seti($('#edBack'), 'back', 'बंद करें');
+  seti($('#edBack'), 'back', 'बंद करें'); seti($('#edUndo'), 'undo', 'वापस लाएँ (Undo)'); seti($('#edRedo'), 'redo', 'फिर से करें (Redo)');
   seti($('#edPin'), 'pin', n.pinned ? 'अनपिन करें' : 'पिन करें'); $('#edPin').classList.toggle('on', !!n.pinned);
   seti($('#edArchive'), n.archived ? 'unarchive' : 'archive', n.archived ? 'आर्काइव से निकालें' : 'आर्काइव करें');
   seti($('#edColor'), 'palette', 'रंग'); seti($('#edImage'), 'image', 'फ़ोटो जोड़ें');

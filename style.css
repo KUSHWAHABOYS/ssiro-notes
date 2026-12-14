@@ -321,3 +321,4 @@ html[data-theme=dark] .fpill{background:rgba(255,255,255,.1)}
 .sec-b:hover{background:var(--hover);color:var(--fg)}
 .sec-b svg{width:17px;height:17px}
 .toast button{white-space:nowrap;flex:none}.toast span{min-width:0}
+.ed-top .ib:disabled{opacity:.3;pointer-events:none}
