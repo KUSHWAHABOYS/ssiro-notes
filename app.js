@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '2.3.0';
+const APP_VER = '2.4.0';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -616,13 +616,13 @@ function cardHTML(n) {
   const imgs = n.images || [];
   const items = n.type === 'list' ? (n.items || []) : [];
   const open = items.filter(i => !i.done), done = items.filter(i => i.done);
-  const li = i => `<div class="c-li${i.done ? ' done' : ''}">${ico(i.done ? 'check' : 'box')}<span class="nt">${esc(i.t)}</span></div>`;
+  const li = i => `<div class="c-li${i.done ? ' done' : ''}">${ico(i.done ? 'check' : 'box')}<span class="nt">${maskHTML(i.t)}</span></div>`;
   return `<article class="card" data-id="${esc(n.id)}" data-c="${esc(n.color || '')}" tabindex="0">
     ${imgs.length ? `<div class="c-img${imgs.length === 1 ? ' one' : ''}">${imgs.slice(0, 6).map(s => `<img src="${s}" alt="" loading="lazy">`).join('')}</div>` : ''}
     ${n.pinned && S.view !== 'trash' ? `<span class="pin">${ico('pin')}</span>` : ''}
     ${(n.title || n.body || items.length || n.labels?.length || !n.files?.length) ? `<div class="c-in">
-      ${n.title ? `<h4 class="nt">${esc(n.title)}</h4>` : ''}
-      ${n.type !== 'list' && n.body ? `<div class="c-body nt">${esc(n.body)}</div>` : ''}
+      ${n.title ? `<h4 class="nt">${maskHTML(n.title)}</h4>` : ''}
+      ${n.type !== 'list' && n.body ? `<div class="c-body nt">${maskHTML(n.body)}</div>` : ''}
       ${open.slice(0, 8).map(li).join('')}
       ${open.length > 8 ? `<div class="c-more">+ ${open.length - 8}</div>` : ''}
       ${done.length ? `<div class="c-more">${done.length} पूरे</div>` : ''}
@@ -745,7 +745,7 @@ function openEditor(note, isNew) {
   $('#editor').dataset.c = n.color || '';
   $('#edTitle').value = n.title || '';
   $('#edText').value = n.body || '';
-  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); renderLinkBox(); $('#moreMenu').classList.add('hidden');
+  renderEdMode(); renderImages(); renderLabels(); renderColors(); renderEdBar(); renderCat(); renderFiles(); renderIdForm(); renderLinkBox(); maybeSafeView(); $('#moreMenu').classList.add('hidden');
   $('#edColors').classList.add('hidden');
   $('#edTime').textContent = n.updated ? 'बदला गया: ' + fmt(n.updated) : '';
   $('#editorWrap').classList.remove('hidden');
@@ -758,7 +758,10 @@ function openEditor(note, isNew) {
 function closeEditor(fromPop) {
   if (!E) return;
   saveSoon.cancel(); saveEditor();
+  const closedId = E.n.id, wasLocked = E.n.locked;
+  setSafeView(false);
   E = null; $('#editorWrap').classList.add('hidden'); document.body.style.overflow = '';
+  if (!wasLocked) setTimeout(() => suggestLocker(closedId), 300);
   if (!fromPop && history.state?.ed) history.back();
   render();
 }

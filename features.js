@@ -190,7 +190,8 @@ function renderIdForm() {
   const f = E.n.idc.f || (E.n.idc.f = {});
   box.innerHTML = `<div class="idf-kind">${ico('badge')}<b>${esc(k.name)}</b></div>` + k.fields.map(([key, label, type]) => `
     <label class="idf"><span>${esc(label)}</span><div class="idf-row">
-      <input data-f="${key}" type="${type === 'date' ? 'date' : 'text'}" ${type === 'num' ? 'inputmode="numeric"' : ''} value="${esc(f[key] || '')}" autocomplete="off" spellcheck="false">
+      <input data-f="${key}" type="${type === 'date' ? 'date' : SECRET_FIELDS.includes(key) ? 'password' : 'text'}" ${type === 'num' ? 'inputmode="numeric"' : ''} value="${esc(f[key] || '')}" autocomplete="off" spellcheck="false">
+      ${SECRET_FIELDS.includes(key) ? `<button type="button" class="ib sm" data-eyef="${key}" aria-label="दिखाएँ" title="दिखाएँ">${ico('eye')}</button>` : ''}
       ${type !== 'date' ? `<button type="button" class="ib sm" data-copyf="${key}" aria-label="कॉपी" title="कॉपी">${ico('copy')}</button>` : ''}
     </div></label>`).join('') +
     `<p class="idf-hint">आगे-पीछे की फ़ोटो नीचे ${'<span class="inl">' + ico('image') + '</span>'} से जोड़ें</p>`;
@@ -659,6 +660,129 @@ document.addEventListener('error', e => {
   else if (el.closest('.lk-site, .ed-link')) el.remove();
 }, true);
 addEventListener('online', previewSweep);
+
+/* ---------- hidden secrets: bank / card / Aadhaar / PAN numbers, passwords, PINs, API keys & tokens ----------
+   Shown as •••••••• everywhere. 👁 shows a value for a few seconds, 📋 copies it without showing it. */
+const SECRET_RULES = [
+  // value written after a label: "password: …", "PIN - 1234", "API key = …"
+  [/(?:password|passwd|pwd|pass\s*word|passcode|pass|पासवर्ड|mpin|upi\s*pin|\bpin\b|पिन|\botp\b|cvv|secret|api[\s_-]*key|apikey|access[\s_-]*key|token|bearer|private[\s_-]*key|key)(?![ऀ-ॿ])\s*(?:[:=：]|-|–|है)\s*([^\s].*)/gi, 1],
+  // well-known API key / token shapes
+  [/(?<![A-Za-z0-9])(sk-(?:proj-)?[A-Za-z0-9_\-]{16,}|sk-ant-[A-Za-z0-9_\-]{16,}|AIza[0-9A-Za-z_\-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,}|xox[abprs]-[A-Za-z0-9\-]{10,}|AKIA[0-9A-Z]{16}|ya29\.[0-9A-Za-z_\-]{20,}|eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,})/g, 1],
+  // card number (16 digits)
+  [/(?<!\d)(\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4})(?!\d)/g, 1],
+  // Aadhaar written in groups
+  [/(?<!\d)([2-9]\d{3}[\s-]\d{4}[\s-]\d{4})(?!\d)/g, 1],
+  // account / Aadhaar / card number after its label
+  [/(?:a\/c|account|acct|acc\s*no|खाता|अकाउंट|aadhaa?r|आधार|card|कार्ड)[^\d\n]{0,24}(\d[\d\s-]{6,22}\d)/gi, 1],
+  // PAN
+  [/(?<![A-Za-z0-9])([A-Z]{5}\d{4}[A-Z])(?![A-Za-z0-9])/g, 1],
+  // any other long random-looking key (letters + digits, 28+ chars)
+  [/(?<![A-Za-z0-9_\-\/.])((?=[A-Za-z0-9_\-]*\d)(?=[A-Za-z0-9_\-]*[A-Za-z])[A-Za-z0-9_\-]{28,})(?![A-Za-z0-9_\-])/g, 1],
+];
+function findSecrets(text) {
+  text = String(text || '');
+  if (!text) return [];
+  const urls = []; let m;
+  const urx = /\bhttps?:\/\/[^\s<>"']+/gi;
+  while ((m = urx.exec(text))) urls.push([m.index, m.index + m[0].length]);
+  const inUrl = (a, b) => urls.some(([s, e]) => a >= s && b <= e);
+  const out = [];
+  for (const [rx, g] of SECRET_RULES) {
+    rx.lastIndex = 0;
+    while ((m = rx.exec(text))) {
+      const v = (m[g] || '').replace(/\s+$/, '');
+      if (!v || v.length < 3) continue;
+      const start = m.index + m[0].lastIndexOf(v);
+      const end = start + v.length;
+      if (inUrl(start, end)) continue;
+      out.push([start, end]);
+    }
+  }
+  out.sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const r of out) { const last = merged[merged.length - 1]; if (last && r[0] <= last[1]) last[1] = Math.max(last[1], r[1]); else merged.push([...r]); }
+  return merged;
+}
+const DOTS = '••••••••';
+const hasSecrets = s => findSecrets(s).length > 0;
+/* card text: secrets replaced by dots (values never put into the page) */
+function maskHTML(text) {
+  text = String(text || '');
+  const rs = findSecrets(text);
+  if (!rs.length) return esc(text);
+  let out = '', i = 0;
+  for (const [s, e] of rs) { out += esc(text.slice(i, s)) + `<span class="sec-dots">${DOTS}</span>`; i = e; }
+  return out + esc(text.slice(i));
+}
+/* editor "safe view": masked text with 👁 / 📋 per secret; ✏️ switches to normal editing */
+const SV = { vals: [], timers: [] };
+function renderSafeView() {
+  const box = $('#edView');
+  const text = E.n.body || '';
+  const rs = findSecrets(text);
+  SV.vals = rs.map(([s, e]) => text.slice(s, e));
+  SV.timers.forEach(clearTimeout); SV.timers = [];
+  let html = '', i = 0;
+  rs.forEach(([s, e], k) => {
+    html += esc(text.slice(i, s)) + `<span class="sec" data-si="${k}"><span class="sec-v">${DOTS}</span><button type="button" class="sec-b" data-eye="${k}" title="दिखाएँ" aria-label="दिखाएँ">${ico('eye')}</button><button type="button" class="sec-b" data-cp="${k}" title="कॉपी" aria-label="कॉपी">${ico('copy')}</button></span>`;
+    i = e;
+  });
+  html += esc(text.slice(i));
+  box.innerHTML = `<div class="sv-head">${ico('key')}<span>गोपनीय जानकारी छुपी है</span><button type="button" class="btn sv-edit" id="svEdit">बदलें</button></div><div class="sv-body nt">${html}</div>`;
+}
+function setSafeView(on) {
+  if (!E) return;
+  E.safe = !!on;
+  $('#edView').classList.toggle('hidden', !on);
+  $('#edText').classList.toggle('hidden', on || E.n.type === 'list' || E.n.type === 'id');
+  if (on) renderSafeView(); else { $('#edView').innerHTML = ''; autoGrow($('#edText')); }
+}
+function maybeSafeView() {
+  if (!E) return;
+  const on = E.n.type !== 'list' && E.n.type !== 'id' && hasSecrets(E.n.body);
+  setSafeView(on && !E.isNew);
+}
+function remask(k) {
+  const el = $(`#edView [data-si="${k}"] .sec-v`);
+  if (el) { el.textContent = DOTS; el.parentElement.classList.remove('shown'); }
+}
+$('#edView').addEventListener('click', async e => {
+  if (e.target.closest('#svEdit')) { setSafeView(false); $('#edText').focus(); return; }
+  const eye = e.target.closest('[data-eye]');
+  const cp = e.target.closest('[data-cp]');
+  if (eye) {
+    const k = +eye.dataset.eye, el = $(`#edView [data-si="${k}"] .sec-v`);
+    if (el.parentElement.classList.contains('shown')) return remask(k);
+    el.textContent = SV.vals[k]; el.parentElement.classList.add('shown');
+    clearTimeout(SV.timers[k]); SV.timers[k] = setTimeout(() => remask(k), 10000);
+  } else if (cp) {
+    try { await navigator.clipboard.writeText(SV.vals[+cp.dataset.cp]); toast('कॉपी हो गया'); } catch { toast('कॉपी नहीं हो सका'); }
+  }
+});
+/* hide everything again whenever the app goes to the background */
+document.addEventListener('visibilitychange', () => { if (document.hidden && E?.safe) SV.vals.forEach((_, k) => remask(k)); });
+
+/* ID cards: number-like fields are hidden too */
+const SECRET_FIELDS = ['number', 'ifsc'];
+$('#edId').addEventListener('click', e => {
+  const b = e.target.closest('[data-eyef]'); if (!b) return;
+  const inp = $(`#edId [data-f="${b.dataset.eyef}"]`);
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  if (show) setTimeout(() => { if (inp.isConnected) inp.type = 'password'; }, 10000);
+});
+
+/* a note that is clearly confidential: offer once to move it into the locker */
+async function suggestLocker(id) {
+  const n = S.notes.get(id);
+  if (!n || n.locked || n.lockAsked || n.type === 'link' || catOf(n) !== 'secret') return;
+  n.lockAsked = true; await saveNote(n, false);
+  toast('यह नोट गोपनीय लगता है', 'लॉकर में रखें', async () => {
+    if (!(await openLocker())) return;
+    const cur = S.notes.get(id); if (!cur || cur.locked) return;
+    await saveNote(await sealNote(cur)); render(); toast('लॉकर में रख दिया');
+  });
+}
 
 /* ---------- wire up editor buttons ---------- */
 seti($('#edAttach'), 'attach', 'फ़ाइल जोड़ें (PDF, Word, फ़ोटो…)');

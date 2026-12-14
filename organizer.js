@@ -102,6 +102,7 @@
     if (KW.secret.test(lower)) sc.secret += 6;
     if (RX.pan.test(t) || RX.ifsc.test(t)) sc.secret += 6;
     if (RX.card.test(t)) sc.secret += 6;
+    if (/(?<![A-Za-z0-9])(sk-[A-Za-z0-9_\-]{16,}|AIza[0-9A-Za-z_\-]{30,}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_|xox[abprs]-|AKIA[0-9A-Z]{16})/.test(t) || /(api[\s_-]*key|apikey|access[\s_-]*key|secret[\s_-]*key|token|bearer)\s*[:=]/i.test(t)) sc.secret += 6;
     if (RX.aadhaar.test(t) && /aadhaa?r|आधार|uid/i.test(t)) sc.secret += 6;
     if (emails.length && /(pass|पासवर्ड|pwd|pin)/i.test(lower)) sc.secret += 4;
 
