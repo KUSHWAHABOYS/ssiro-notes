@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '1.1.1';
+const APP_VER = '1.2.0';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -286,6 +286,10 @@ function setSync(st) {
   const [i, l] = map[st] || map.none; seti(b, i, l);
 }
 addEventListener('online', () => { if (S.key && ghOn()) syncNow({ toast: false }); });
+/* keep phone and PC in step: fetch other device's changes when the app comes to front and every 90s while open */
+function pullSoon() { if (S.key && ghOn() && !E && Date.now() - (S.settings.gh.last || 0) > 20000) syncNow({ toast: false }); }
+setInterval(() => { if (!document.hidden) pullSoon(); }, 90000);
+addEventListener('focus', pullSoon);
 
 /* ---------- lock / unlock ---------- */
 async function boot() {
@@ -362,7 +366,7 @@ async function lock() {
 setInterval(() => { const m = S.settings.lockMin; if (S.key && locked() && m > 0 && Date.now() - S.idleAt > m * 60000) lock(); }, 10000);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { S.hiddenAt = Date.now(); if (E) saveSoon.flush(); if (S.dir) folderSoon.flush?.(); }
-  else if (S.key) { const m = S.settings.lockMin; if (locked() && m > 0 && Date.now() - S.hiddenAt > m * 60000) lock(); else S.idleAt = Date.now(); }
+  else if (S.key) { const m = S.settings.lockMin; if (locked() && m > 0 && Date.now() - S.hiddenAt > m * 60000) lock(); else { S.idleAt = Date.now(); pullSoon(); } }
 });
 
 /* password management (from settings) */
