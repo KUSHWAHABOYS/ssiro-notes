@@ -3,7 +3,7 @@
    Storage: IndexedDB, every note sealed with AES-256-GCM; key = PBKDF2-SHA256(master password).
    Key lives only in memory while unlocked. */
 
-const APP_VER = '1.1.0';
+const APP_VER = '1.1.1';
 const ITER = 310000;
 const TRASH_DAYS = 30;
 const $ = (s, r = document) => r.querySelector(s);
@@ -608,7 +608,7 @@ function openEditor(note, isNew) {
   $('#editorWrap').classList.remove('hidden');
   document.body.style.overflow = 'hidden';
   history.pushState({ ed: 1 }, '');
-  autoGrow($('#edText'));
+  autoGrow($('#edText')); $('#edList').querySelectorAll('textarea').forEach(autoGrow);
   if (isNew) (n.type === 'list' ? $('#edList textarea') : $('#edText'))?.focus();
   $('#edBody').scrollTop = 0;
 }
